@@ -80,6 +80,8 @@ if QT_LIB is None:
     sys.exit(1)
 
 PULSES_PER_REV = 131072.0  # Lichuan LC10E 17-bit single-turn resolution
+GEAR_RATIO     = 100.0     # Rasio reduksi gearbox: 1:100 (VRB-090-100-S2-P1)
+PULSES_PER_OUT_REV = PULSES_PER_REV * GEAR_RATIO  # 13.107.200 pulsa = 1 putaran output
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -157,10 +159,10 @@ class EncoderDialWidget(QWidget):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 2. Custom Real-Time Waveform Graph (3-Trace Triple Servo Oscilloscope)
+# 2. Custom Real-Time Waveform Graph (4-Trace Quad Servo Oscilloscope)
 # ─────────────────────────────────────────────────────────────────────────────
 class LiveWaveformWidget(QWidget):
-    """Grafik osiloskop triple-trace untuk pergerakan real-time ketiga motor."""
+    """Grafik osiloskop quad-trace untuk pergerakan real-time keempat motor."""
     def __init__(self, max_points=240, parent=None):
         super().__init__(parent)
         self.setMinimumHeight(140)
@@ -168,15 +170,18 @@ class LiveWaveformWidget(QWidget):
         self.data1 = deque(maxlen=max_points)
         self.data2 = deque(maxlen=max_points)
         self.data3 = deque(maxlen=max_points)
+        self.data4 = deque(maxlen=max_points)
         for _ in range(max_points):
             self.data1.append(0.0)
             self.data2.append(0.0)
             self.data3.append(0.0)
+            self.data4.append(0.0)
 
-    def add_points(self, p1, p2, p3):
+    def add_points(self, p1, p2, p3, p4=0.0):
         self.data1.append(float(p1))
         self.data2.append(float(p2))
         self.data3.append(float(p3))
+        self.data4.append(float(p4))
         self.update()
 
     def paintEvent(self, event):
@@ -194,7 +199,7 @@ class LiveWaveformWidget(QWidget):
         for x in range(30, w, 40):
             painter.drawLine(x, 0, x, h)
 
-        all_vals = list(self.data1) + list(self.data2) + list(self.data3)
+        all_vals = list(self.data1) + list(self.data2) + list(self.data3) + list(self.data4)
         min_v = min(all_vals)
         max_v = max(all_vals)
         if abs(max_v - min_v) < 100:
@@ -239,6 +244,13 @@ class LiveWaveformWidget(QWidget):
             painter.drawLine(QPointF(i * step_x, to_y(self.data3[i])),
                              QPointF((i + 1) * step_x, to_y(self.data3[i + 1])))
 
+        # Trace 4: Motor 4 1.2kW (Neon Magenta / Purple)
+        pen4 = QPen(QColor("#e040fb"), 2)
+        painter.setPen(pen4)
+        for i in range(len(self.data4) - 1):
+            painter.drawLine(QPointF(i * step_x, to_y(self.data4[i])),
+                             QPointF((i + 1) * step_x, to_y(self.data4[i + 1])))
+
         # Legend & Scale
         font = QFont("Monospace", 8)
         painter.setFont(font)
@@ -248,11 +260,13 @@ class LiveWaveformWidget(QWidget):
 
         # Legend badges
         painter.setPen(QColor("#00e5ff"))
-        painter.drawText(w - 290, 15, "■ S1 (Cyan)")
+        painter.drawText(w - 385, 15, "■ S1 (Axis A)")
         painter.setPen(QColor("#00e676"))
-        painter.drawText(w - 200, 15, "■ S2 (Emerald)")
+        painter.drawText(w - 295, 15, "■ S2 (Axis B)")
         painter.setPen(QColor("#ff9100"))
-        painter.drawText(w - 105, 15, "■ S3 (Amber)")
+        painter.drawText(w - 200, 15, "■ S3 (Axis C)")
+        painter.setPen(QColor("#e040fb"))
+        painter.drawText(w - 105, 15, "■ S4 (1.2kW)")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -301,23 +315,23 @@ class ServoCard(QFrame):
         grid.setVerticalSpacing(2)
         grid.setHorizontalSpacing(8)
 
-        grid.addWidget(self._make_label("POSISI AKTUAL:", "#8d98c2"), 0, 0, 1, 2)
+        grid.addWidget(self._make_label("POSISI AKTUAL (MOTOR):", "#8d98c2"), 0, 0, 1, 2)
         self.val_pos = QLabel("+0")
         self.val_pos.setStyleSheet(f"color: {color_hex}; font-size: 18px; font-weight: bold; font-family: Monospace; border: none;")
         grid.addWidget(self.val_pos, 1, 0, 1, 2)
 
-        grid.addWidget(self._make_label("PUTARAN:", "#8d98c2"), 2, 0)
-        self.val_turns = QLabel("+0.00 rot")
+        grid.addWidget(self._make_label("PUTARAN OUTPUT (÷100):", "#8d98c2"), 2, 0)
+        self.val_turns = QLabel("+0.000 rot")
         self.val_turns.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: bold; font-family: Monospace; border: none;")
         grid.addWidget(self.val_turns, 2, 1)
 
-        grid.addWidget(self._make_label("SUDUT POROS:", "#8d98c2"), 3, 0)
+        grid.addWidget(self._make_label("SUDUT OUTPUT (÷100):", "#8d98c2"), 3, 0)
         self.val_deg = QLabel("0.0°")
         self.val_deg.setStyleSheet(f"color: {color_hex}; font-size: 12px; font-weight: bold; font-family: Monospace; border: none;")
         grid.addWidget(self.val_deg, 3, 1)
 
-        grid.addWidget(self._make_label("SPEED (RPM):", "#8d98c2"), 4, 0)
-        self.val_rpm = QLabel("0 RPM")
+        grid.addWidget(self._make_label("RPM MOTOR / OUTPUT:", "#8d98c2"), 4, 0)
+        self.val_rpm = QLabel("0 / 0 RPM")
         self.val_rpm.setStyleSheet("color: #ffffff; font-size: 12px; font-weight: bold; font-family: Monospace; border: none;")
         grid.addWidget(self.val_rpm, 4, 1)
 
@@ -419,12 +433,16 @@ class ServoCard(QFrame):
 
         ctrl_box.addLayout(jog_btn_box)
 
-        # Tombol Step 1 Rotasi (131.072 pulsa)
+        # Tombol Step 1 Rotasi OUTPUT (1 putaran output = 100 motor = 13.107.200 pulsa)
         step_btn_box = QHBoxLayout()
         step_btn_box.setSpacing(6)
 
-        self.btn_step_ccw = QPushButton("↶ 1 Putaran (-)")
-        self.btn_step_ccw.setToolTip("Putar mundur tepat 1 rotasi penuh (131.072 pulsa)")
+        _step_out = int(PULSES_PER_OUT_REV)  # 13.107.200 pulsa
+        self.btn_step_ccw = QPushButton("↶ 1° Output (-)")
+        self.btn_step_ccw.setToolTip(
+            f"Putar mundur OUTPUT tepat 1 derajat\n"
+            f"= {int(PULSES_PER_OUT_REV/360):,} pulsa motor (rasio 1:{int(GEAR_RATIO)})"
+        )
         self.btn_step_ccw.setStyleSheet("""
             QPushButton {
                 background-color: #1a233a;
@@ -440,11 +458,16 @@ class ServoCard(QFrame):
                 color: #ffffff;
             }
         """)
-        self.btn_step_ccw.clicked.connect(lambda: self.parent_win.step_servo(self.slave_id, -131072))
+        self.btn_step_ccw.clicked.connect(
+            lambda: self.parent_win.step_servo(self.slave_id, -int(PULSES_PER_OUT_REV / 360))
+        )
         step_btn_box.addWidget(self.btn_step_ccw)
 
-        self.btn_step_cw = QPushButton("1 Putaran (+) ↷")
-        self.btn_step_cw.setToolTip("Putar maju tepat 1 rotasi penuh (131.072 pulsa)")
+        self.btn_step_cw = QPushButton("1° Output (+) ↷")
+        self.btn_step_cw.setToolTip(
+            f"Putar maju OUTPUT tepat 1 derajat\n"
+            f"= {int(PULSES_PER_OUT_REV/360):,} pulsa motor (rasio 1:{int(GEAR_RATIO)})"
+        )
         self.btn_step_cw.setStyleSheet("""
             QPushButton {
                 background-color: #1a233a;
@@ -460,7 +483,9 @@ class ServoCard(QFrame):
                 color: #ffffff;
             }
         """)
-        self.btn_step_cw.clicked.connect(lambda: self.parent_win.step_servo(self.slave_id, 131072))
+        self.btn_step_cw.clicked.connect(
+            lambda: self.parent_win.step_servo(self.slave_id, int(PULSES_PER_OUT_REV / 360))
+        )
         step_btn_box.addWidget(self.btn_step_cw)
 
         ctrl_box.addLayout(step_btn_box)
@@ -521,28 +546,32 @@ class ServoCard(QFrame):
                 badge.setStyleSheet("background-color: #1c2030; color: #555e7e; font-size: 9px; font-weight: bold; font-family: Monospace; padding: 2px 4px; border-radius: 3px; border: none;")
 
     def update_telemetry(self, raw_pos, sw_val, torq_val=0):
-        pos = raw_pos - self.offset
+        pos = raw_pos - self.offset  # posisi motor dalam pulsa
 
         now = time.time()
         dt = now - self.last_time
         if dt >= 0.1:
             d_pos = pos - self.last_pos
+            # RPM motor (kecepatan poros motor)
             self.calc_rpm = (d_pos / PULSES_PER_REV) * (60.0 / dt)
             self.last_pos = pos
             self.last_time = now
 
-        turns = pos / PULSES_PER_REV
-        deg = (pos % int(PULSES_PER_REV)) / PULSES_PER_REV * 360.0
-        if deg < 0:
-            deg += 360.0
+        # Konversi ke poros OUTPUT (÷ GEAR_RATIO)
+        out_turns = pos / PULSES_PER_OUT_REV          # putaran output
+        out_deg   = (out_turns % 1.0) * 360.0         # sudut output 0-360°
+        if out_deg < 0:
+            out_deg += 360.0
+        out_rpm   = self.calc_rpm / GEAR_RATIO         # RPM output shaft
 
         self.val_pos.setText(f"{pos:+,.0f}")
-        self.val_turns.setText(f"{turns:+.2f} rot")
-        self.val_deg.setText(f"{deg:.1f}°")
-        self.val_rpm.setText(f"{abs(self.calc_rpm):.0f} RPM")
+        self.val_turns.setText(f"{out_turns:+.3f} rot")
+        self.val_deg.setText(f"{out_deg:.2f}°")
+        self.val_rpm.setText(f"{abs(self.calc_rpm):.0f} / {abs(out_rpm):.2f} RPM")
         self.val_torque.setText(f"{torq_val * 0.1:.1f} %")
 
-        self.dial.set_angle(deg)
+        # Dial menunjukkan sudut OUTPUT shaft
+        self.dial.set_angle(out_deg)
 
         self.set_badge_state(self.badge_ready, bool(sw_val & 0x0001))
         self.set_badge_state(self.badge_swon, bool(sw_val & 0x0002))
@@ -589,8 +618,9 @@ class ServoCard(QFrame):
 class TripleServoWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("EtherCAT Triple Servo Controller & Live Monitor - LICHUAN LC10E")
-        self.resize(1120, 780)
+        self.setWindowTitle("EtherCAT 4-Servo Controller & Live Monitor - LICHUAN LC10E (Inc. 1.2kW Motor)")
+        self.resize(1360, 800)
+        self.setMinimumSize(1180, 720)
         self.setStyleSheet("background-color: #0a0d14;")
 
         self.process = None
@@ -600,11 +630,12 @@ class TripleServoWindow(QMainWindow):
         # Simulation variables
         self.sim_time = 0.0
         self.sim_active_jogs = {}  # slave_id -> dir (+1 or -1)
-        self.sim_positions = {1: 0.0, 2: 0.0, 3: 0.0}
+        self.sim_positions = {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0}
 
         self.last_raw1 = 0
         self.last_raw2 = 0
         self.last_raw3 = 0
+        self.last_raw4 = 0
 
         self._dance_phase = 0
         self._dance_total = 8
@@ -630,9 +661,9 @@ class TripleServoWindow(QMainWindow):
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
-        title = QLabel("ETHERCAT TRIPLE SERVO CONTROLLER & ENCODER MONITOR")
+        title = QLabel("ETHERCAT 4-SERVO CONTROLLER & ENCODER MONITOR")
         title.setStyleSheet("color: #ffffff; font-size: 15px; font-weight: bold; border: none;")
-        subtitle = QLabel("Kontrol Hold-to-Jog 3 Axis & Pemantauan Live Internal Encoder (17-bit / 131.072 Pulsa) Lichuan LC10E")
+        subtitle = QLabel("Kontrol Hold-to-Jog 4 Axis (Axis A, B, C & Motor 4 1.2kW) & Pemantauan Live Internal Encoder (17-bit / 131.072 Pulsa)")
         subtitle.setStyleSheet("color: #7b88aa; font-size: 11px; border: none;")
         title_col.addWidget(title)
         title_col.addWidget(subtitle)
@@ -654,23 +685,25 @@ class TripleServoWindow(QMainWindow):
 
         main_layout.addWidget(header_frame)
 
-        # ── 2. Triple Servo Cards (Side-by-Side: S1 Cyan, S2 Emerald, S3 Amber) ──
+        # ── 2. Quad Servo Cards (Side-by-Side: S1 Cyan, S2 Emerald, S3 Amber, S4 Magenta 1.2kW) ──
         cards_layout = QHBoxLayout()
         cards_layout.setSpacing(10)
         self.card1 = ServoCard(1, "MOTOR 1 (AXIS A)", "#00e5ff", self)
         self.card2 = ServoCard(2, "MOTOR 2 (AXIS B)", "#00e676", self)
         self.card3 = ServoCard(3, "MOTOR 3 (AXIS C)", "#ff9100", self)
+        self.card4 = ServoCard(4, "MOTOR 4 (1.2 kW)", "#e040fb", self)
         cards_layout.addWidget(self.card1)
         cards_layout.addWidget(self.card2)
         cards_layout.addWidget(self.card3)
+        cards_layout.addWidget(self.card4)
         main_layout.addLayout(cards_layout)
 
-        # ── 3. Real-Time Oscilloscope Waveform (3 Trace) ──
+        # ── 3. Real-Time Oscilloscope Waveform (4 Trace) ──
         wave_frame = QFrame()
         wave_frame.setStyleSheet("background-color: #121522; border: 1px solid #1f2538; border-radius: 8px;")
         wave_box = QVBoxLayout(wave_frame)
         wave_box.setContentsMargins(10, 8, 10, 8)
-        lbl_wave = QLabel("TRIPLE-AXIS POSITION WAVEFORM (REAL-TIME OSCILLOSCOPE)")
+        lbl_wave = QLabel("QUAD-AXIS POSITION WAVEFORM (REAL-TIME OSCILLOSCOPE)")
         lbl_wave.setStyleSheet("color: #7b88aa; font-size: 10px; font-weight: bold; border: none;")
         wave_box.addWidget(lbl_wave)
 
@@ -771,17 +804,17 @@ class TripleServoWindow(QMainWindow):
 
         master_box.addLayout(speed_row)
 
-        # Baris 2: Kontrol Serentak Semua 3 Motor (Hold-to-Jog Bersama) & Tombol Global
+        # Baris 2: Kontrol Serentak Semua 4 Motor (Hold-to-Jog Bersama) & Tombol Global
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
 
-        lbl_all = QLabel("KONTROL SERENTAK (3 MOTOR):")
+        lbl_all = QLabel("KONTROL SERENTAK (4 MOTOR):")
         lbl_all.setStyleSheet("color: #a0aec0; font-weight: bold; font-size: 11px;")
         action_row.addWidget(lbl_all)
 
         # Mundur Semua
         self.btn_all_ccw = QPushButton("◀◀ MUNDUR SEMUA (Hold)")
-        self.btn_all_ccw.setToolTip("Tekan terus untuk memutar mundur ketiga motor secara serempak. Lepas untuk berhenti.")
+        self.btn_all_ccw.setToolTip("Tekan terus untuk memutar mundur keempat motor secara serempak. Lepas untuk berhenti.")
         self.btn_all_ccw.setStyleSheet("""
             QPushButton {
                 background-color: #5c1d38; color: #ffffff; font-weight: bold; font-size: 11px; padding: 8px 14px; border-radius: 5px; border: 1px solid #ad1457;
@@ -795,7 +828,7 @@ class TripleServoWindow(QMainWindow):
 
         # Maju Semua
         self.btn_all_cw = QPushButton("MAJU SEMUA (Hold) ▶▶")
-        self.btn_all_cw.setToolTip("Tekan terus untuk memutar maju ketiga motor secara serempak. Lepas untuk berhenti.")
+        self.btn_all_cw.setToolTip("Tekan terus untuk memutar maju keempat motor secara serempak. Lepas untuk berhenti.")
         self.btn_all_cw.setStyleSheet("""
             QPushButton {
                 background-color: #1b5e20; color: #ffffff; font-weight: bold; font-size: 11px; padding: 8px 14px; border-radius: 5px; border: 1px solid #388e3c;
@@ -855,14 +888,14 @@ class TripleServoWindow(QMainWindow):
         conn_box.setSpacing(8)
 
         conn_box.addWidget(QLabel("NIC Interface:"))
-        self.txt_iface = QLineEdit("enp2s0")
+        self.txt_iface = QLineEdit("eno1")
         self.txt_iface.setFixedWidth(80)
         self.txt_iface.setStyleSheet("background-color: #1a1e2d; color: #ffffff; font-weight: bold; padding: 5px; border-radius: 4px; border: 1px solid #333d5a;")
         conn_box.addWidget(self.txt_iface)
 
         # Tombol Mulai Kontrol (Online)
         self.btn_control_online = QPushButton("🎮 MULAI KONTROL (ONLINE)")
-        self.btn_control_online.setToolTip("Hubungkan ke EtherCAT dan aktifkan kontrol motor 3 servo (PP Mode)")
+        self.btn_control_online.setToolTip("Hubungkan ke EtherCAT dan aktifkan kontrol motor 4 servo (PP Mode)")
         self.btn_control_online.setStyleSheet("""
             QPushButton {
                 background-color: #0077b6; color: white; font-weight: bold; font-size: 11px; padding: 7px 14px; border-radius: 5px; border: none;
@@ -874,7 +907,7 @@ class TripleServoWindow(QMainWindow):
 
         # Tombol Monitor Saja
         self.btn_monitor = QPushButton("👁️ HANYA MONITOR")
-        self.btn_monitor.setToolTip("Baca encoder 3 servo secara pasif tanpa enable motor")
+        self.btn_monitor.setToolTip("Baca encoder 4 servo secara pasif tanpa enable motor")
         self.btn_monitor.setStyleSheet("""
             QPushButton {
                 background-color: #263238; color: #b0bec5; font-weight: bold; font-size: 11px; padding: 7px 12px; border-radius: 5px; border: none;
@@ -884,8 +917,8 @@ class TripleServoWindow(QMainWindow):
         self.btn_monitor.clicked.connect(self._toggle_monitor)
         conn_box.addWidget(self.btn_monitor)
 
-        # Tombol Tarian 3 Servo
-        self.btn_dance = QPushButton("💃 TARIAN 3 SERVO")
+        # Tombol Tarian 4 Servo
+        self.btn_dance = QPushButton("💃 TARIAN 4 SERVO")
         self.btn_dance.setStyleSheet("""
             QPushButton {
                 background-color: #4a148c; color: #ea80fc; font-weight: bold; font-size: 11px; padding: 7px 12px; border-radius: 5px; border: none;
@@ -924,7 +957,7 @@ class TripleServoWindow(QMainWindow):
         dance_bar_box.setContentsMargins(12, 4, 12, 4)
         dance_bar_box.setSpacing(8)
 
-        lbl_dp = QLabel("🎭 TARIAN 3 SERVO:")
+        lbl_dp = QLabel("🎭 TARIAN 4 SERVO:")
         lbl_dp.setStyleSheet("color: #ce93d8; font-weight: bold; font-size: 11px; border: none;")
         dance_bar_box.addWidget(lbl_dp)
 
@@ -960,7 +993,7 @@ class TripleServoWindow(QMainWindow):
                 padding: 4px;
             }
         """)
-        self.console.append("Siap. Pilih kecepatan RPM (default 25 RPM), lalu klik 'MULAI KONTROL (ONLINE)' atau 'Mode Simulasi' untuk menggerakkan 3 motor.")
+        self.console.append("Siap. Pilih kecepatan RPM (default 25 RPM), lalu klik 'MULAI KONTROL (ONLINE)' atau 'Mode Simulasi' untuk menggerakkan 4 motor.")
         main_layout.addWidget(self.console)
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -1045,26 +1078,29 @@ class TripleServoWindow(QMainWindow):
 
     def _on_all_cw_pressed(self):
         if self.current_rpm == 0:
-            self.console.append("[INFO] 🛑 RPM = 0 (Motor Diam). Geser slider RPM (misal 30 - 1000 RPM) untuk memutar ketiga motor.")
+            self.console.append("[INFO] 🛑 RPM = 0 (Motor Diam). Geser slider RPM (misal 30 - 1000 RPM) untuk memutar semua motor.")
             return
         self.card1.set_motion_status(f"▶ MAJU @ {self.current_rpm} RPM", active=True, is_cw=True)
         self.card2.set_motion_status(f"▶ MAJU @ {self.current_rpm} RPM", active=True, is_cw=True)
         self.card3.set_motion_status(f"▶ MAJU @ {self.current_rpm} RPM", active=True, is_cw=True)
+        self.card4.set_motion_status(f"▶ MAJU @ {self.current_rpm} RPM", active=True, is_cw=True)
         self.start_jog(0, "+")
 
     def _on_all_ccw_pressed(self):
         if self.current_rpm == 0:
-            self.console.append("[INFO] 🛑 RPM = 0 (Motor Diam). Geser slider RPM (misal 30 - 1000 RPM) untuk memutar ketiga motor.")
+            self.console.append("[INFO] 🛑 RPM = 0 (Motor Diam). Geser slider RPM (misal 30 - 1000 RPM) untuk memutar semua motor.")
             return
         self.card1.set_motion_status(f"◀ MUNDUR @ {self.current_rpm} RPM", active=True, is_cw=False)
         self.card2.set_motion_status(f"◀ MUNDUR @ {self.current_rpm} RPM", active=True, is_cw=False)
         self.card3.set_motion_status(f"◀ MUNDUR @ {self.current_rpm} RPM", active=True, is_cw=False)
+        self.card4.set_motion_status(f"◀ MUNDUR @ {self.current_rpm} RPM", active=True, is_cw=False)
         self.start_jog(0, "-")
 
     def _on_all_jog_released(self):
         self.card1.set_motion_status("", active=False)
         self.card2.set_motion_status("", active=False)
         self.card3.set_motion_status("", active=False)
+        self.card4.set_motion_status("", active=False)
         self.stop_jog(0)
 
     def _emergency_stop(self):
@@ -1074,12 +1110,14 @@ class TripleServoWindow(QMainWindow):
             self.card1.set_motion_status("", active=False)
             self.card2.set_motion_status("", active=False)
             self.card3.set_motion_status("", active=False)
+            self.card4.set_motion_status("", active=False)
             return
 
         self._send_command("STOP\n")
         self.card1.set_motion_status("", active=False)
         self.card2.set_motion_status("", active=False)
         self.card3.set_motion_status("", active=False)
+        self.card4.set_motion_status("", active=False)
 
     def _on_fault_reset(self):
         self.console.append("[RESET] 🔄 Mengirim sinyal Fault Reset CiA402...")
@@ -1087,6 +1125,7 @@ class TripleServoWindow(QMainWindow):
             self.card1.badge_fault.setStyleSheet("background-color: #1c2030; color: #555e7e;")
             self.card2.badge_fault.setStyleSheet("background-color: #1c2030; color: #555e7e;")
             self.card3.badge_fault.setStyleSheet("background-color: #1c2030; color: #555e7e;")
+            self.card4.badge_fault.setStyleSheet("background-color: #1c2030; color: #555e7e;")
             return
         self._send_command("FAULT_RESET\n")
 
@@ -1094,7 +1133,8 @@ class TripleServoWindow(QMainWindow):
         self.card1.zero_tare(self.last_raw1)
         self.card2.zero_tare(self.last_raw2)
         self.card3.zero_tare(self.last_raw3)
-        self.console.append(f"[TARE] Titik nol ketiga motor disimpan: S1={self.last_raw1}, S2={self.last_raw2}, S3={self.last_raw3}")
+        self.card4.zero_tare(self.last_raw4)
+        self.console.append(f"[TARE] Titik nol keempat motor disimpan: S1={self.last_raw1}, S2={self.last_raw2}, S3={self.last_raw3}, S4={self.last_raw4}")
 
     def _send_command(self, cmd_str):
         if not cmd_str.endswith("\n"):
@@ -1112,7 +1152,7 @@ class TripleServoWindow(QMainWindow):
     # ─────────────────────────────────────────────────────────────────────────
     def _start_backend(self, mode_flag, extra_args=None):
         self._stop_backend()
-        iface = self.txt_iface.text().strip() or "enp2s0"
+        iface = self.txt_iface.text().strip() or "eno1"
         bin_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build", "ethercat_servo")
         if not os.path.exists(bin_path):
             self.console.append(f"[ERROR] Executable {bin_path} belum di-build! Jalankan 'cmake --build build'.")
@@ -1149,7 +1189,7 @@ class TripleServoWindow(QMainWindow):
     def _run_dance(self):
         self.chk_demo.setChecked(False)
         self._dance_phase = 0
-        self._update_dance_bar(0, "Memulai Tarian 3 Servo...")
+        self._update_dance_bar(0, "Memulai Tarian 4 Servo...")
         self._dance_bar_frame.setVisible(True)
         self._start_backend("--dance", extra_args=["--force-brake-confirmed"])
 
@@ -1195,9 +1235,9 @@ class TripleServoWindow(QMainWindow):
                 continue
 
             if "READY_FOR_CONTROL" in line:
-                self.lbl_bus_status.setText("STATUS: KONTROL ONLINE (3 MOTOR AKTIF)")
+                self.lbl_bus_status.setText("STATUS: KONTROL ONLINE (4 MOTOR AKTIF)")
                 self.lbl_bus_status.setStyleSheet("background-color: #1b5e20; color: #69f0ae; font-weight: bold; padding: 5px 10px; border-radius: 4px;")
-                self.console.append("✓ 3 Servo Enabled dalam PP mode. Siap untuk Hold-to-Jog!")
+                self.console.append("✓ 4 Servo Enabled dalam PP mode. Siap untuk Hold-to-Jog!")
                 continue
 
             m_dance = re.search(r"Fase\s+(\d+)/(\d+)\s+(.+)", line)
@@ -1213,11 +1253,12 @@ class TripleServoWindow(QMainWindow):
                 self.lbl_bus_status.setText("TARIAN SELESAI ✓")
                 self.lbl_bus_status.setStyleSheet("background-color: #1b5e20; color: #69f0ae; font-weight: bold; padding: 5px 10px; border-radius: 4px;")
 
-            # Telemetry parser 3 Servo: pos1, sw1, torq1, pos2, sw2, torq2, pos3, sw3, torq3, wkc
+            # Telemetry parser 4 Servo: pos1..4, sw1..4, torq1..4, wkc
             m = re.search(
                 r"TELEMETRY:\s+pos1=(-?\d+)\s+sw1=([0-9A-Fa-f]+)\s+torq1=(-?\d+)"
                 r"\s+pos2=(-?\d+)\s+sw2=([0-9A-Fa-f]+)\s+torq2=(-?\d+)"
-                r"(?:\s+pos3=(-?\d+)\s+sw3=([0-9A-Fa-f]+)\s+torq3=(-?\d+))?\s+wkc=(\d+)",
+                r"(?:\s+pos3=(-?\d+)\s+sw3=([0-9A-Fa-f]+)\s+torq3=(-?\d+))?"
+                r"(?:\s+pos4=(-?\d+)\s+sw4=([0-9A-Fa-f]+)\s+torq4=(-?\d+))?\s+wkc=(\d+)",
                 line)
             if m:
                 p1  = int(m.group(1))
@@ -1229,17 +1270,23 @@ class TripleServoWindow(QMainWindow):
                 p3  = int(m.group(7)) if m.group(7) is not None else 0
                 sw3 = int(m.group(8), 16) if m.group(8) is not None else 0
                 t3  = int(m.group(9)) if m.group(9) is not None else 0
-                wkc = int(m.group(10))
+                p4  = int(m.group(10)) if m.group(10) is not None else 0
+                sw4 = int(m.group(11), 16) if m.group(11) is not None else 0
+                t4  = int(m.group(12)) if m.group(12) is not None else 0
+                wkc = int(m.group(13))
 
                 self.last_raw1 = p1
                 self.last_raw2 = p2
                 self.last_raw3 = p3
+                self.last_raw4 = p4
                 self.card1.update_telemetry(p1, sw1, t1)
                 self.card2.update_telemetry(p2, sw2, t2)
                 self.card3.update_telemetry(p3, sw3, t3)
+                self.card4.update_telemetry(p4, sw4, t4)
                 self.waveform.add_points(p1 - self.card1.offset,
                                          p2 - self.card2.offset,
-                                         p3 - self.card3.offset)
+                                         p3 - self.card3.offset,
+                                         p4 - self.card4.offset)
 
                 if "KONTROL ONLINE" not in self.lbl_bus_status.text():
                     self.lbl_bus_status.setText("STATUS: OPERATIONAL (OP)")
@@ -1272,7 +1319,7 @@ class TripleServoWindow(QMainWindow):
             self.console.append("[DEMO] Mode simulasi diaktifkan: Anda dapat menguji tombol Hold-to-Jog, slider RPM, dan osiloskop langsung di layar!")
             self.lbl_bus_status.setText("STATUS: SIMULASI (DEMO)")
             self.lbl_bus_status.setStyleSheet("background-color: #4a148c; color: #ea80fc; font-weight: bold; padding: 5px 10px; border-radius: 4px;")
-            self.lbl_wkc.setText("WKC: 9/9 (SIM)")
+            self.lbl_wkc.setText("WKC: 12/12 (SIM)")
             self.sim_timer.start(20)  # 50 Hz update
         else:
             self.sim_timer.stop()
@@ -1285,7 +1332,7 @@ class TripleServoWindow(QMainWindow):
         dt = 0.02  # 20ms
         pulses_per_sec = (self.current_rpm * PULSES_PER_REV) / 60.0
 
-        for slv in [1, 2, 3]:
+        for slv in [1, 2, 3, 4]:
             direction = 0
             if slv in self.sim_active_jogs:
                 direction = self.sim_active_jogs[slv]
@@ -1298,29 +1345,36 @@ class TripleServoWindow(QMainWindow):
         p1 = int(self.sim_positions[1])
         p2 = int(self.sim_positions[2])
         p3 = int(self.sim_positions[3])
+        p4 = int(self.sim_positions[4])
 
         self.last_raw1 = p1
         self.last_raw2 = p2
         self.last_raw3 = p3
+        self.last_raw4 = p4
 
         sw = 0x0637
         self.card1.update_telemetry(p1, sw, torq_val=int(12 if 1 in self.sim_active_jogs or 0 in self.sim_active_jogs else 0))
         self.card2.update_telemetry(p2, sw, torq_val=int(12 if 2 in self.sim_active_jogs or 0 in self.sim_active_jogs else 0))
         self.card3.update_telemetry(p3, sw, torq_val=int(12 if 3 in self.sim_active_jogs or 0 in self.sim_active_jogs else 0))
+        self.card4.update_telemetry(p4, sw, torq_val=int(12 if 4 in self.sim_active_jogs or 0 in self.sim_active_jogs else 0))
 
         self.waveform.add_points(p1 - self.card1.offset,
                                  p2 - self.card2.offset,
-                                 p3 - self.card3.offset)
+                                 p3 - self.card3.offset,
+                                 p4 - self.card4.offset)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Entry Point
 # ─────────────────────────────────────────────────────────────────────────────
+QuadServoWindow = TripleServoWindow
+
+
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
 
-    window = TripleServoWindow()
+    window = QuadServoWindow()
     window.show()
     sys.exit(app.exec_() if hasattr(app, "exec_") else app.exec())
 

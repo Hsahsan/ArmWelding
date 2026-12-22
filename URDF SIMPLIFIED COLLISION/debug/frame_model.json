@@ -1,0 +1,1327 @@
+{
+  "cache_version": 1,
+  "config": {
+    "collision_auto_method": "primitive",
+    "collision_format": "stl",
+    "export_collision_mesh": true,
+    "export_visual_mesh": true,
+    "frame_convention": "ros",
+    "frame_overrides_filename": "frame_overrides.csv",
+    "include_debug": true,
+    "include_docs": true,
+    "include_launch": true,
+    "include_readme": true,
+    "include_robot_data_yaml": true,
+    "include_ros2_control": true,
+    "include_rviz": true,
+    "include_screenshot": true,
+    "mesh_refinement": "medium",
+    "output_dir": "C:/Users/Lenovo/OneDrive/Documents/Proyek/Welding Robotic Arm/URDF SIMPLIFIED COLLISION",
+    "override_explicit_collision": false,
+    "package_name": "ASSEMBLY_URDF_description",
+    "robot_prefix": "",
+    "ros2_control_command_interfaces": [
+      "position",
+      "velocity"
+    ],
+    "ros2_control_hardware_plugin": "mock_components/GenericSystem",
+    "ros2_control_update_rate": 100,
+    "use_xacro": false,
+    "verbosity": "verbose",
+    "visual_format": "dae",
+    "zip_name": "",
+    "zip_output": false
+  },
+  "model": {
+    "assemblies": {
+      "ASSEMBLY_URDF": {
+        "children_assemblies": [],
+        "depth": 0,
+        "global_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "global_rotation": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "joints": [
+          "Revolute_13",
+          "Revolute_2",
+          "Revolute_14",
+          "Revolute_4",
+          "Revolute_5",
+          "Revolute_6"
+        ],
+        "links": [
+          "base_link",
+          "link_1",
+          "link_2",
+          "link_3",
+          "link_4",
+          "link_5",
+          "link_6"
+        ],
+        "name": "ASSEMBLY_URDF",
+        "parent_assembly": null
+      }
+    },
+    "closing_joints": {},
+    "errors": [],
+    "joints": {
+      "Revolute_13": {
+        "axis": [
+          4.704583749425616e-17,
+          1.0,
+          -1.5608750128746852e-16
+        ],
+        "child_link": "link_1",
+        "closing_source": "",
+        "fusion_source": "regular",
+        "is_closing": false,
+        "is_mount": false,
+        "is_passive": false,
+        "joint_type": "continuous",
+        "limits": null,
+        "name": "Revolute_13",
+        "origin_global": [
+          -2.895598575491931e-07,
+          -1.9632440569239408e-07,
+          0.043500000000010745
+        ],
+        "origin_method": "joint_minus_parent",
+        "origin_rpy": [
+          1.570796326794974,
+          3.010994459168469e-16,
+          0.0
+        ],
+        "origin_xyz": [
+          -2.895598575491931e-07,
+          -1.9632440569239408e-07,
+          0.043500000000010745
+        ],
+        "parent_link": "base_link"
+      },
+      "Revolute_14": {
+        "axis": [
+          -2.1849512134355026e-06,
+          3.52134211739601e-13,
+          -0.9999999999976131
+        ],
+        "child_link": "link_3",
+        "closing_source": "",
+        "fusion_source": "regular",
+        "is_closing": false,
+        "is_mount": false,
+        "is_passive": false,
+        "joint_type": "revolute",
+        "limits": {
+          "effort": 100.0,
+          "lower": -1.919862177193762,
+          "upper": 0.9599310885968811,
+          "velocity": 1.0
+        },
+        "name": "Revolute_14",
+        "origin_global": [
+          -0.1128726480764059,
+          0.2534992911917698,
+          0.9216250394579097
+        ],
+        "origin_method": "joint_minus_parent",
+        "origin_rpy": [
+          -3.5213421173771615e-13,
+          1.236390161835131e-13,
+          9.486208185311437e-25
+        ],
+        "origin_xyz": [
+          -0.11287149137196424,
+          0.6401250394578805,
+          -0.08049970531255074
+        ],
+        "parent_link": "link_2"
+      },
+      "Revolute_2": {
+        "axis": [
+          2.184951313534306e-06,
+          7.117857336422364e-16,
+          0.9999999999976131
+        ],
+        "child_link": "link_2",
+        "closing_source": "",
+        "fusion_source": "regular",
+        "is_closing": false,
+        "is_mount": false,
+        "is_passive": false,
+        "joint_type": "revolute",
+        "limits": {
+          "effort": 100.0,
+          "lower": -1.7453292519943295,
+          "upper": 1.3962634015954636,
+          "velocity": 1.0
+        },
+        "name": "Revolute_2",
+        "origin_global": [
+          -1.001373951083906e-06,
+          0.17299980367410797,
+          0.28150000000002495
+        ],
+        "origin_method": "joint_minus_parent",
+        "origin_rpy": [
+          1.2824547157674233e-15,
+          1.929580995414729e-06,
+          1.1011520244626424e-21
+        ],
+        "origin_xyz": [
+          -7.118140948498239e-07,
+          0.2380000000000008,
+          -0.17299999999853105
+        ],
+        "parent_link": "link_1"
+      },
+      "Revolute_4": {
+        "axis": [
+          -0.999999999997613,
+          -1.146127514093287e-11,
+          2.18495125059452e-06
+        ],
+        "child_link": "link_4",
+        "closing_source": "",
+        "fusion_source": "regular",
+        "is_closing": false,
+        "is_mount": false,
+        "is_passive": false,
+        "joint_type": "continuous",
+        "limits": null,
+        "name": "Revolute_4",
+        "origin_global": [
+          0.12212772077402072,
+          0.1638539823169753,
+          1.1316250394580118
+        ],
+        "origin_method": "joint_minus_parent",
+        "origin_rpy": [
+          -8.922907745680941e-10,
+          8.352979410448107e-15,
+          -1.2034860833441724e-18
+        ],
+        "origin_xyz": [
+          0.23500019587209323,
+          0.21000000000007762,
+          0.08964576232695749
+        ],
+        "parent_link": "link_3"
+      },
+      "Revolute_5": {
+        "axis": [
+          -2.1849512618087224e-06,
+          -6.826690564019305e-14,
+          -0.9999999999976131
+        ],
+        "child_link": "link_5",
+        "closing_source": "",
+        "fusion_source": "regular",
+        "is_closing": false,
+        "is_mount": false,
+        "is_passive": false,
+        "joint_type": "revolute",
+        "limits": {
+          "effort": 100.0,
+          "lower": -2.705260340591211,
+          "upper": 0.2617993877991494,
+          "velocity": 1.0
+        },
+        "name": "Revolute_5",
+        "origin_global": [
+          0.5321280108450802,
+          0.09335566927584395,
+          1.1316250395256444
+        ],
+        "origin_method": "joint_minus_parent",
+        "origin_rpy": [
+          4.405858794295489e-15,
+          -8.549647755033754e-15,
+          -5.653724731274461e-18
+        ],
+        "origin_xyz": [
+          0.41000015403808215,
+          4.707720257293371e-12,
+          0.07049910416982225
+        ],
+        "parent_link": "link_4"
+      },
+      "Revolute_6": {
+        "axis": [
+          0.34202014333561404,
+          -0.9396926207819916,
+          -7.472973043480819e-07
+        ],
+        "child_link": "link_6",
+        "closing_source": "",
+        "fusion_source": "regular",
+        "is_closing": false,
+        "is_mount": false,
+        "is_passive": false,
+        "joint_type": "continuous",
+        "limits": null,
+        "name": "Revolute_6",
+        "origin_global": [
+          0.6376409781915338,
+          0.15335610315410547,
+          0.8417298659608538
+        ],
+        "origin_method": "joint_minus_parent",
+        "origin_rpy": [
+          -2.8002579444280022e-14,
+          -4.994059742042459e-16,
+          8.464940579874666e-15
+        ],
+        "origin_xyz": [
+          0.10551308312196164,
+          -0.28989517351123595,
+          -0.060000230541070704
+        ],
+        "parent_link": "link_5"
+      }
+    },
+    "links": {
+      "base_link": {
+        "area_m2": 1.9783380049174855,
+        "assembly": "ASSEMBLY_URDF",
+        "bbox_max": [
+          0.23500001370250742,
+          0.23500001370251533,
+          0.044500000000011114
+        ],
+        "bbox_min": [
+          -0.2350003304807825,
+          -0.5900000301455001,
+          -0.16449999999999307
+        ],
+        "bbox_size": [
+          0.47000034418328995,
+          0.8250000438480154,
+          0.20900000000000418
+        ],
+        "body_count": 6,
+        "clean_name": "base_link",
+        "collision": {
+          "mesh_path": "meshes/ASSEMBLY_URDF/base_link_collision.stl",
+          "origin_rpy": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "origin_xyz": null,
+          "primitive": {
+            "orientation_matrix": null,
+            "origin_rpy": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "origin_xyz": [
+              -1.5838913754173678e-07,
+              -0.17750000822149237,
+              -0.05999999999999098
+            ],
+            "shape": "box",
+            "size": [
+              0.47000034418328995,
+              0.8250000438480154,
+              0.20900000000000418
+            ]
+          },
+          "source": "primitive"
+        },
+        "collision_bbox_max": [
+          0.23500001370250742,
+          0.23500001370251533,
+          0.044500000000011114
+        ],
+        "collision_bbox_min": [
+          -0.2350003304807825,
+          -0.5900000301455001,
+          -0.16449999999999307
+        ],
+        "collision_bbox_size": [
+          0.47000034418328995,
+          0.8250000438480154,
+          0.20900000000000418
+        ],
+        "collision_body_count": 6,
+        "collision_body_names": [],
+        "collision_excluded_body_names": [],
+        "collision_override": "",
+        "collision_volume_m3": 0.017901205662254758,
+        "color_rgb": [
+          0.6274509803921569,
+          0.6274509803921569,
+          0.6274509803921569
+        ],
+        "com_link_local": [
+          -5.157162249106867e-05,
+          -0.13346777061156537,
+          -0.08959584946657653
+        ],
+        "frame_rebase_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "frame_rule": "keep",
+        "global_position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "has_collision_exclusions": false,
+        "has_explicit_collision": false,
+        "has_visual_mesh": true,
+        "inertia_at_com": {
+          "ixx": 5.598495485295835,
+          "ixy": -0.0002707595545658845,
+          "ixz": 0.00018104171350396533,
+          "iyy": 1.1064532849319333,
+          "iyz": -0.25993118693396977,
+          "izz": 5.803987041006158
+        },
+        "inertial_origin_xyz": null,
+        "is_empty": false,
+        "is_frame_only": false,
+        "is_merged": false,
+        "mass_kg": 116.34292863541332,
+        "material_name": "Steel_AISI_5210_517_H",
+        "merged_member_paths": [],
+        "mesh_bake_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh_collision": "meshes/ASSEMBLY_URDF/base_link_collision.stl",
+        "mesh_collision_input": "",
+        "mesh_origin_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh_visual": "meshes/ASSEMBLY_URDF/base_link.dae",
+        "needs_mesh_bake": false,
+        "occurrence_path": "base_link:1",
+        "rigid_group_collision_offset": null,
+        "rigid_group_collision_path": null,
+        "rigid_group_name": null,
+        "source_world_rotation": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "urdf_name": "base_link",
+        "volume_m3": 0.017901205662254758,
+        "wants_accurate_collision": false
+      },
+      "link_1": {
+        "area_m2": 0.6799592694207509,
+        "assembly": "ASSEMBLY_URDF",
+        "bbox_max": [
+          -1.4232309275836947,
+          0.5163967425676741,
+          1.340643000701394
+        ],
+        "bbox_min": [
+          -1.7932317216852978,
+          0.08539674256767413,
+          0.9576422600872542
+        ],
+        "bbox_size": [
+          0.370000794101603,
+          0.43099999999999994,
+          0.3830007406141399
+        ],
+        "body_count": 2,
+        "clean_name": "link_1",
+        "collision": {
+          "mesh_path": "meshes/ASSEMBLY_URDF/link_1_collision.stl",
+          "origin_rpy": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "origin_xyz": null,
+          "primitive": {
+            "orientation_matrix": null,
+            "origin_rpy": [
+              1.5707963267948966,
+              0.0,
+              0.0
+            ],
+            "origin_xyz": [
+              -1.6082313246344961,
+              0.3008967425676741,
+              1.1491426303943242
+            ],
+            "shape": "cylinder",
+            "size": [
+              0.18825038367893573,
+              0.0,
+              0.43099999999999994
+            ]
+          },
+          "source": "primitive"
+        },
+        "collision_bbox_max": [
+          -1.4232309275836947,
+          0.5163967425676741,
+          1.340643000701394
+        ],
+        "collision_bbox_min": [
+          -1.7932317216852978,
+          0.08539674256767413,
+          0.9576422600872542
+        ],
+        "collision_bbox_size": [
+          0.370000794101603,
+          0.43099999999999994,
+          0.3830007406141399
+        ],
+        "collision_body_count": 2,
+        "collision_body_names": [],
+        "collision_excluded_body_names": [],
+        "collision_override": "",
+        "collision_volume_m3": 0.006196712355172537,
+        "color_rgb": [
+          0.9607843137254902,
+          0.9607843137254902,
+          0.9647058823529412
+        ],
+        "com_link_local": [
+          -1.608231330933816,
+          0.1788087000075131,
+          1.0693722103255194
+        ],
+        "frame_rebase_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "frame_rule": "keep",
+        "global_position": [
+          1.6082306380222702,
+          1.155642804376995,
+          -0.04989674256757425
+        ],
+        "has_collision_exclusions": false,
+        "has_explicit_collision": false,
+        "has_visual_mesh": true,
+        "inertia_at_com": {
+          "ixx": 0.39379270015242085,
+          "ixy": 4.334698999741704e-07,
+          "ixz": 1.227033905593089e-07,
+          "iyy": 0.4247125967284404,
+          "iyz": 0.10082461724396641,
+          "izz": 0.40561320244355414
+        },
+        "inertial_origin_xyz": null,
+        "is_empty": false,
+        "is_frame_only": false,
+        "is_merged": false,
+        "mass_kg": 16.607189111862397,
+        "material_name": "Aluminum_5052",
+        "merged_member_paths": [],
+        "mesh_bake_offset": [
+          1.6082309275821272,
+          -0.09339674256767412,
+          -1.155643000701393
+        ],
+        "mesh_collision": "meshes/ASSEMBLY_URDF/link_1_collision.stl",
+        "mesh_collision_input": "",
+        "mesh_origin_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh_visual": "meshes/ASSEMBLY_URDF/link_1.dae",
+        "needs_mesh_bake": true,
+        "occurrence_path": "link_1:1",
+        "rigid_group_collision_offset": null,
+        "rigid_group_collision_path": null,
+        "rigid_group_name": null,
+        "source_world_rotation": [
+          0.9999999999999996,
+          3.0109944591685793e-16,
+          8.470329472543003e-22,
+          0.0,
+          -7.753551180533138e-14,
+          -0.9999999999999996,
+          -3.010994459168469e-16,
+          1.0,
+          -7.753551180305664e-14
+        ],
+        "urdf_name": "link_1",
+        "volume_m3": 0.006196712355172537,
+        "wants_accurate_collision": false
+      },
+      "link_2": {
+        "area_m2": 1.6513488217236079,
+        "assembly": "ASSEMBLY_URDF",
+        "bbox_max": [
+          0.7378347866339603,
+          -0.2612204218058405,
+          2.2577652692352657
+        ],
+        "bbox_min": [
+          0.33784522975910714,
+          -1.1713454612634862,
+          1.7442650625052838
+        ],
+        "bbox_size": [
+          0.39998955687485316,
+          0.9101250394576457,
+          0.5135002067299819
+        ],
+        "body_count": 18,
+        "clean_name": "link_2",
+        "collision": {
+          "mesh_path": "meshes/ASSEMBLY_URDF/link_2_collision.stl",
+          "origin_rpy": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "origin_xyz": null,
+          "primitive": {
+            "orientation_matrix": [
+              -0.2825018089145632,
+              0.9540371386660189,
+              -0.100029325729783,
+              0.9141419346653963,
+              0.2993512110697125,
+              0.2733740582376148,
+              0.2907529041062288,
+              -0.014212335383457621,
+              -0.9566926143107525
+            ],
+            "origin_rpy": [
+              -3.1267380495149295,
+              -0.295013643374182,
+              1.8705213187941698
+            ],
+            "origin_xyz": [
+              0.5956512461090885,
+              -1.021246090438707,
+              1.8866788292951453
+            ],
+            "shape": "box",
+            "size": [
+              0.25548678945722014,
+              0.2030708411952137,
+              0.19133205574965517
+            ]
+          },
+          "source": "primitive"
+        },
+        "collision_bbox_max": [
+          0.7378347866339603,
+          -0.2612204218058405,
+          2.2577652692352657
+        ],
+        "collision_bbox_min": [
+          0.33784522975910714,
+          -1.1713454612634862,
+          1.7442650625052838
+        ],
+        "collision_bbox_size": [
+          0.39998955687485316,
+          0.9101250394576457,
+          0.5135002067299819
+        ],
+        "collision_body_count": 18,
+        "collision_body_names": [],
+        "collision_excluded_body_names": [],
+        "collision_override": "",
+        "collision_volume_m3": 0.011248082005847428,
+        "color_rgb": [
+          0.6274509803921569,
+          0.6274509803921569,
+          0.6274509803921569
+        ],
+        "com_link_local": [
+          0.583876000436354,
+          -0.9817788056282192,
+          1.9598548717418327
+        ],
+        "frame_rebase_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "frame_rule": "keep",
+        "global_position": [
+          -0.5978393348625086,
+          2.0677637991638784,
+          1.312845461263908
+        ],
+        "has_collision_exclusions": false,
+        "has_explicit_collision": false,
+        "has_visual_mesh": true,
+        "inertia_at_com": {
+          "ixx": 3.005378905340649,
+          "ixy": 0.3679510326878912,
+          "ixz": -0.15724933639407368,
+          "iyy": 1.5565937693738192,
+          "iyz": 0.54994485133534,
+          "izz": 2.118688256909209
+        },
+        "inertial_origin_xyz": null,
+        "is_empty": false,
+        "is_frame_only": false,
+        "is_merged": false,
+        "mass_kg": 68.48892998668236,
+        "material_name": "Steel",
+        "merged_member_paths": [],
+        "mesh_bake_offset": [
+          -0.5978346773868487,
+          1.0313454612637343,
+          -1.8947651490638129
+        ],
+        "mesh_collision": "meshes/ASSEMBLY_URDF/link_2_collision.stl",
+        "mesh_collision_input": "",
+        "mesh_origin_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh_visual": "meshes/ASSEMBLY_URDF/link_2.dae",
+        "needs_mesh_bake": true,
+        "occurrence_path": "link_2:1",
+        "rigid_group_collision_offset": null,
+        "rigid_group_collision_path": null,
+        "rigid_group_name": null,
+        "source_world_rotation": [
+          0.9999999999981388,
+          3.01100820313698e-16,
+          1.9295809954135332e-06,
+          1.9295809954135332e-06,
+          -7.881796651882176e-14,
+          -0.9999999999981394,
+          -3.0094873371422385e-16,
+          1.0000000000000007,
+          -7.88179670974346e-14
+        ],
+        "urdf_name": "link_2",
+        "volume_m3": 0.011248082005847428,
+        "wants_accurate_collision": false
+      },
+      "link_3": {
+        "area_m2": 1.4831145927359286,
+        "assembly": "ASSEMBLY_URDF",
+        "bbox_max": [
+          0.6744164941635661,
+          0.4052250803608753,
+          1.2934843165432222
+        ],
+        "bbox_min": [
+          0.29791641201084634,
+          -0.007274919639204552,
+          0.8284841660688689
+        ],
+        "bbox_size": [
+          0.37650008215271974,
+          0.41250000000007986,
+          0.4650001504743533
+        ],
+        "body_count": 18,
+        "clean_name": "link_3",
+        "collision": {
+          "mesh_path": "meshes/ASSEMBLY_URDF/link_3_collision.stl",
+          "origin_rpy": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "origin_xyz": null,
+          "primitive": {
+            "orientation_matrix": [
+              0.7138310306217027,
+              0.6997182936904474,
+              -0.028975320472543753,
+              0.6948211215951867,
+              -0.7024479413927491,
+              0.15424168897640989,
+              0.08757207720937264,
+              -0.13023516847617564,
+              -0.9876081875851465
+            ],
+            "origin_rpy": [
+              -3.0104798886843924,
+              -0.08768439504431913,
+              0.7719038773112763
+            ],
+            "origin_xyz": [
+              0.49069919120032,
+              0.21466866158212874,
+              0.9278162959902879
+            ],
+            "shape": "box",
+            "size": [
+              0.4838417671661077,
+              0.30218290816410687,
+              0.18148569616411492
+            ]
+          },
+          "source": "primitive"
+        },
+        "collision_bbox_max": [
+          0.6744164941635661,
+          0.4052250803608753,
+          1.2934843165432222
+        ],
+        "collision_bbox_min": [
+          0.29791641201084634,
+          -0.007274919639204552,
+          0.8284841660688689
+        ],
+        "collision_bbox_size": [
+          0.37650008215271974,
+          0.41250000000007986,
+          0.4650001504743533
+        ],
+        "collision_body_count": 18,
+        "collision_body_names": [],
+        "collision_excluded_body_names": [],
+        "collision_override": "",
+        "collision_volume_m3": 0.010012246819240601,
+        "color_rgb": [
+          0.9607843137254902,
+          0.9607843137254902,
+          0.9647058823529412
+        ],
+        "com_link_local": [
+          0.44592208781489745,
+          0.15497989927719563,
+          1.026293885947224
+        ],
+        "frame_rebase_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "frame_rule": "keep",
+        "global_position": [
+          -0.5382905639887802,
+          1.0953363824425286,
+          0.8013999590968853
+        ],
+        "has_collision_exclusions": false,
+        "has_explicit_collision": false,
+        "has_visual_mesh": true,
+        "inertia_at_com": {
+          "ixx": 1.3088902093394168,
+          "ixy": -0.17490155350064107,
+          "ixz": 0.10387587390746589,
+          "iyy": 1.1437563845518213,
+          "iyz": 0.17601142319363383,
+          "izz": 0.655283934103279
+        },
+        "inertial_origin_xyz": null,
+        "is_empty": false,
+        "is_frame_only": false,
+        "is_merged": false,
+        "mass_kg": 53.42779395096035,
+        "material_name": "Aluminum_5052",
+        "merged_member_paths": [],
+        "mesh_bake_offset": [
+          -0.4254162915186259,
+          -0.1202250803607946,
+          -0.841837912127604
+        ],
+        "mesh_collision": "meshes/ASSEMBLY_URDF/link_3_collision.stl",
+        "mesh_collision_input": "",
+        "mesh_origin_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh_visual": "meshes/ASSEMBLY_URDF/link_3.dae",
+        "needs_mesh_bake": true,
+        "occurrence_path": "link_3:1",
+        "rigid_group_collision_offset": null,
+        "rigid_group_collision_path": null,
+        "rigid_group_name": null,
+        "source_world_rotation": [
+          0.999999999998139,
+          2.9917405323062714e-16,
+          1.929581119052547e-06,
+          1.9295811190525486e-06,
+          2.7331624521807145e-13,
+          -0.9999999999981397,
+          -3.009487337044798e-16,
+          1.000000000000001,
+          2.7331624521403894e-13
+        ],
+        "urdf_name": "link_3",
+        "volume_m3": 0.010012246819240601,
+        "wants_accurate_collision": false
+      },
+      "link_4": {
+        "area_m2": 0.8100832043897696,
+        "assembly": "ASSEMBLY_URDF",
+        "bbox_max": [
+          0.08683417111975153,
+          0.7714155959671384,
+          -0.2559704602363732
+        ],
+        "bbox_min": [
+          -0.3981661422996652,
+          0.6514155959566164,
+          -0.4739713544398919
+        ],
+        "bbox_size": [
+          0.48500031341941674,
+          0.12000000001052202,
+          0.2180008942035187
+        ],
+        "body_count": 9,
+        "clean_name": "link_4",
+        "collision": {
+          "mesh_path": "meshes/ASSEMBLY_URDF/link_4_collision.stl",
+          "origin_rpy": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "origin_xyz": null,
+          "primitive": {
+            "orientation_matrix": null,
+            "origin_rpy": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "origin_xyz": [
+              -0.1556659855899568,
+              0.7114155959618773,
+              -0.36497090733813253
+            ],
+            "shape": "box",
+            "size": [
+              0.48500031341941674,
+              0.12000000001052202,
+              0.2180008942035187
+            ]
+          },
+          "source": "primitive"
+        },
+        "collision_bbox_max": [
+          0.08683417111975153,
+          0.7714155959671384,
+          -0.2559704602363732
+        ],
+        "collision_bbox_min": [
+          -0.3981661422996652,
+          0.6514155959566164,
+          -0.4739713544398919
+        ],
+        "collision_bbox_size": [
+          0.48500031341941674,
+          0.12000000001052202,
+          0.2180008942035187
+        ],
+        "collision_body_count": 9,
+        "collision_body_names": [],
+        "collision_excluded_body_names": [],
+        "collision_override": "",
+        "collision_volume_m3": 0.004489699529502518,
+        "color_rgb": [
+          0.9607843137254902,
+          0.9607843137254902,
+          0.9647058823529412
+        ],
+        "com_link_local": [
+          -0.14699800906032495,
+          0.7113810266197609,
+          -0.35452408512280154
+        ],
+        "frame_rebase_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "frame_rule": "keep",
+        "global_position": [
+          0.5052944352290796,
+          -0.19261566771975366,
+          0.4202094438200888
+        ],
+        "has_collision_exclusions": false,
+        "has_explicit_collision": false,
+        "has_visual_mesh": true,
+        "inertia_at_com": {
+          "ixx": 0.07865492175278277,
+          "ixy": -6.146051521582763e-05,
+          "ixz": -0.011278199298050295,
+          "iyy": 0.39606221210490045,
+          "iyz": 2.3676519550708264e-05,
+          "izz": 0.3539814670644228
+        },
+        "inertial_origin_xyz": null,
+        "is_empty": false,
+        "is_frame_only": false,
+        "is_merged": false,
+        "mass_kg": 13.869956551817692,
+        "material_name": "Aluminum_5052",
+        "merged_member_paths": [],
+        "mesh_bake_offset": [
+          0.38316602661723664,
+          -0.7114155959560957,
+          0.35647038875234227
+        ],
+        "mesh_collision": "meshes/ASSEMBLY_URDF/link_4_collision.stl",
+        "mesh_collision_input": "",
+        "mesh_origin_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh_visual": "meshes/ASSEMBLY_URDF/link_4.dae",
+        "needs_mesh_bake": true,
+        "occurrence_path": "link_4:1",
+        "rigid_group_collision_offset": null,
+        "rigid_group_collision_path": null,
+        "rigid_group_name": null,
+        "source_world_rotation": [
+          0.9999999999981386,
+          -1.4226172099619277e-15,
+          1.9295811274055246e-06,
+          1.929581127405524e-06,
+          8.925640908122249e-10,
+          -0.9999999999981386,
+          -3.0090492518200024e-16,
+          1.0,
+          8.925640908136051e-10
+        ],
+        "urdf_name": "link_4",
+        "volume_m3": 0.004489699529502518,
+        "wants_accurate_collision": false
+      },
+      "link_5": {
+        "area_m2": 0.15554330152872123,
+        "assembly": "ASSEMBLY_URDF",
+        "bbox_max": [
+          0.5038272128399608,
+          0.8340407902105929,
+          1.169516376988814
+        ],
+        "bbox_min": [
+          0.3221754413653484,
+          0.4643725635262671,
+          1.0595161139035154
+        ],
+        "bbox_size": [
+          0.18165177147461237,
+          0.36966822668432575,
+          0.11000026308529853
+        ],
+        "body_count": 4,
+        "clean_name": "link_5",
+        "collision": {
+          "mesh_path": "meshes/ASSEMBLY_URDF/link_5_collision.stl",
+          "origin_rpy": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "origin_xyz": null,
+          "primitive": {
+            "orientation_matrix": [
+              -0.33922266220146907,
+              -0.9402596299690003,
+              0.028979539325302967,
+              0.932975170800642,
+              -0.34021654584503386,
+              -0.1175160950797252,
+              0.12035495884449918,
+              -0.012826931972716882,
+              0.992648051273817
+            ],
+            "origin_rpy": [
+              -0.0129212142171605,
+              -0.12064743261399408,
+              1.9195284823715342
+            ],
+            "origin_xyz": [
+              0.3997025164656182,
+              0.7086139822433392,
+              1.1277766993062734
+            ],
+            "shape": "box",
+            "size": [
+              0.26753496542309785,
+              0.10070174733717085,
+              0.10987032286639131
+            ]
+          },
+          "source": "primitive"
+        },
+        "collision_bbox_max": [
+          0.5038272128399608,
+          0.8340407902105929,
+          1.169516376988814
+        ],
+        "collision_bbox_min": [
+          0.3221754413653484,
+          0.4643725635262671,
+          1.0595161139035154
+        ],
+        "collision_bbox_size": [
+          0.18165177147461237,
+          0.36966822668432575,
+          0.11000026308529853
+        ],
+        "collision_body_count": 4,
+        "collision_body_names": [],
+        "collision_excluded_body_names": [],
+        "collision_override": "",
+        "collision_volume_m3": 0.000992941223083711,
+        "color_rgb": [
+          0.9607843137254902,
+          0.9607843137254902,
+          0.9647058823529412
+        ],
+        "com_link_local": [
+          0.43274797380903507,
+          0.6175948945754596,
+          1.114799225238677
+        ],
+        "frame_rebase_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "frame_rule": "keep",
+        "global_position": [
+          0.1599502822146421,
+          1.2628712585939497,
+          0.347584248271191
+        ],
+        "has_collision_exclusions": false,
+        "has_explicit_collision": false,
+        "has_visual_mesh": true,
+        "inertia_at_com": {
+          "ixx": 0.032845877647876165,
+          "ixy": 0.010130406968473116,
+          "ixz": 0.0010893157174778345,
+          "iyy": 0.008706800728450759,
+          "iyz": -0.0029909065963371617,
+          "izz": 0.03549238373194763
+        },
+        "inertial_origin_xyz": null,
+        "is_empty": false,
+        "is_frame_only": false,
+        "is_merged": false,
+        "mass_kg": 6.076850882065604,
+        "material_name": "Aluminum_5052",
+        "merged_member_paths": [],
+        "mesh_bake_offset": [
+          -0.37217547195454526,
+          -0.7840407902105898,
+          -1.1695163081628508
+        ],
+        "mesh_collision": "meshes/ASSEMBLY_URDF/link_5_collision.stl",
+        "mesh_collision_input": "",
+        "mesh_origin_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh_visual": "meshes/ASSEMBLY_URDF/link_5.dae",
+        "needs_mesh_bake": true,
+        "occurrence_path": "link_5:1",
+        "rigid_group_collision_offset": null,
+        "rigid_group_collision_path": null,
+        "rigid_group_name": null,
+        "source_world_rotation": [
+          0.9999999999981374,
+          -1.30644266406273e-15,
+          1.929581119202382e-06,
+          1.9295811188558747e-06,
+          8.925596849539507e-10,
+          -0.9999999999981388,
+          -3.0531133177202593e-16,
+          0.9999999999999993,
+          8.925600689649087e-10
+        ],
+        "urdf_name": "link_5",
+        "volume_m3": 0.000992941223083711,
+        "wants_accurate_collision": false
+      },
+      "link_6": {
+        "area_m2": 0.036684214003023075,
+        "assembly": "ASSEMBLY_URDF",
+        "bbox_max": [
+          1.073411871678971,
+          -0.291034811540664,
+          1.6033022375127237
+        ],
+        "bbox_min": [
+          0.9819912832439838,
+          -0.45902990489331896,
+          1.4534281480041416
+        ],
+        "bbox_size": [
+          0.09142058843498713,
+          0.16799509335265495,
+          0.14987408950858216
+        ],
+        "body_count": 4,
+        "clean_name": "link_6",
+        "collision": {
+          "mesh_path": "meshes/ASSEMBLY_URDF/link_6_collision.stl",
+          "origin_rpy": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "origin_xyz": null,
+          "primitive": {
+            "orientation_matrix": [
+              -0.2708427540324712,
+              -0.27907906045038283,
+              -0.9212812168964686,
+              0.568986708516621,
+              0.7255591057126738,
+              -0.3870634439582835,
+              0.7764652781158525,
+              -0.6290300963670632,
+              -0.037720150382983056
+            ],
+            "origin_rpy": [
+              -1.6306901786867698,
+              -0.8890370231576608,
+              2.015067537207525
+            ],
+            "origin_xyz": [
+              1.0340855971862295,
+              -0.3675066347230665,
+              1.5180311034190805
+            ],
+            "shape": "box",
+            "size": [
+              0.2042570862720854,
+              0.09207247481414438,
+              0.0701475935433512
+            ]
+          },
+          "source": "primitive"
+        },
+        "collision_bbox_max": [
+          1.073411871678971,
+          -0.291034811540664,
+          1.6033022375127237
+        ],
+        "collision_bbox_min": [
+          0.9819912832439838,
+          -0.45902990489331896,
+          1.4534281480041416
+        ],
+        "collision_bbox_size": [
+          0.09142058843498713,
+          0.16799509335265495,
+          0.14987408950858216
+        ],
+        "collision_body_count": 4,
+        "collision_body_names": [],
+        "collision_excluded_body_names": [],
+        "collision_override": "",
+        "collision_volume_m3": 0.00013524044954214525,
+        "color_rgb": [
+          0.9607843137254902,
+          0.9607843137254902,
+          0.9647058823529412
+        ],
+        "com_link_local": [
+          1.0254955810888164,
+          -0.3463095848928386,
+          1.5322010836382511
+        ],
+        "frame_rebase_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "frame_rule": "keep",
+        "global_position": [
+          -0.3669819686443247,
+          1.7216564248530872,
+          1.1396050789683905
+        ],
+        "has_collision_exclusions": false,
+        "has_explicit_collision": false,
+        "has_visual_mesh": true,
+        "inertia_at_com": {
+          "ixx": 0.0010367718292785266,
+          "ixy": 0.00014478673190571056,
+          "ixz": 0.00021058326284140172,
+          "iyy": 0.0008136220725971643,
+          "iyz": -0.00042150879267194297,
+          "izz": 0.0004637914021681788
+        },
+        "inertial_origin_xyz": null,
+        "is_empty": false,
+        "is_frame_only": false,
+        "is_merged": false,
+        "mass_kg": 0.36244440477294926,
+        "material_name": "Aluminum_5052",
+        "merged_member_paths": [],
+        "mesh_bake_offset": [
+          -1.004619920671297,
+          0.2978752144073927,
+          -1.5683022599316518
+        ],
+        "mesh_collision": "meshes/ASSEMBLY_URDF/link_6_collision.stl",
+        "mesh_collision_input": "",
+        "mesh_origin_rpy": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh_visual": "meshes/ASSEMBLY_URDF/link_6.dae",
+        "needs_mesh_bake": true,
+        "occurrence_path": "link_6:1",
+        "rigid_group_collision_offset": null,
+        "rigid_group_collision_path": null,
+        "rigid_group_name": null,
+        "source_world_rotation": [
+          0.9999999999981386,
+          -9.758015439021743e-15,
+          1.929581118817465e-06,
+          1.9295811187029755e-06,
+          8.925880715271854e-10,
+          -0.9999999999981382,
+          8.049116928532342e-15,
+          1.0,
+          8.925880715277613e-10
+        ],
+        "urdf_name": "link_6",
+        "volume_m3": 0.00013524044954214525,
+        "wants_accurate_collision": false
+      }
+    },
+    "name": "ASSEMBLY_URDF",
+    "root_link": "base_link",
+    "warnings": []
+  }
+}

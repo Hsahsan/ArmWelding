@@ -17,4 +17,24 @@ cmake_install.cmake
 *.swp
 *~
 __pycache__/
+*.pyc
 *.log
+
+# Python virtual environments
+.venv/
+venv/
+
+# CTest temporary output
+Testing/
+
+# Redundant URDF archive (extracted URDF SIMPLIFIED COLLISION/ is tracked)
+URDF SIMPLIFIED COLLISION.zip
+
+# Unused legacy file
+Robot_6_Axis_HMI_PyQt/joint_signs.json
+
+# Local snapshots preserved before the HMI audit
+.audit-backups/
+
+# Local hardware diagnostics and passive packet captures
+.runtime/

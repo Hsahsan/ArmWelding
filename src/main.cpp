@@ -122,6 +122,7 @@ int test_rotate(const char *ifname, const volatile sig_atomic_t *running);
 int monitor_encoders(const char *ifname, const volatile sig_atomic_t *running);
 int dance_trial(const char *ifname, const volatile sig_atomic_t *running);
 int control_interactive(const char *ifname, const volatile sig_atomic_t *running, int initial_rpm);
+int provision_brake_eeprom(const char *ifname, const volatile sig_atomic_t *running);
 
 /* ───────────────────────────────────────────────────────────────
  * Signal handler - Ctrl+C untuk graceful shutdown
@@ -530,12 +531,13 @@ int main(int argc, char *argv[])
          strcmp(argv[2], "--test-dual-rotate") != 0 &&
          strcmp(argv[2], "--dance") != 0 &&
          strcmp(argv[2], "--monitor") != 0 &&
-         strcmp(argv[2], "--control") != 0)) {
-        printf("Penggunaan: sudo %s <interface_jaringan> [--control|--monitor|--test-rotate|--dance|--scan-only|--check-pdo-esi] [--rpm <RPM>] [--confirm-brake|--force-brake-confirmed]\n\n", argv[0]);
-        printf("  Kontrol interaktif 3-servo (Hold-to-Jog): sudo %s enp2s0 --control [--rpm 25]\n", argv[0]);
-        printf("  Monitor live 3 encoder internal         : sudo %s enp2s0 --monitor\n", argv[0]);
-        printf("  Tarian 8 fase selang-seling             : sudo %s enp2s0 --dance\n", argv[0]);
-        printf("  Uji gerak motor 100 putaran             : sudo %s enp2s0 --test-rotate\n\n", argv[0]);
+         strcmp(argv[2], "--control") != 0 &&
+         strcmp(argv[2], "--provision-brake-eeprom") != 0)) {
+        printf("Penggunaan: sudo %s <interface_jaringan> [--control|--monitor|--test-rotate|--dance|--scan-only|--check-pdo-esi|--provision-brake-eeprom] [--rpm <RPM>] [--confirm-brake|--force-brake-confirmed]\n\n", argv[0]);
+        printf("  Kontrol interaktif 4-servo (Hold-to-Jog): sudo %s eno1 --control [--rpm 25]\n", argv[0]);
+        printf("  Monitor live 4 encoder internal         : sudo %s eno1 --monitor\n", argv[0]);
+        printf("  Tarian 8 fase selang-seling             : sudo %s eno1 --dance\n", argv[0]);
+        printf("  Uji gerak motor 100 putaran             : sudo %s eno1 --test-rotate\n\n", argv[0]);
         printf("Gunakan 'ip link' atau 'ifconfig' untuk melihat nama interface.\n");
         return 1;
     }
@@ -552,9 +554,14 @@ int main(int argc, char *argv[])
     const bool dance   = argc == 3 && strcmp(argv[2], "--dance") == 0;
     const bool monitor = argc == 3 && strcmp(argv[2], "--monitor") == 0;
     const bool control = argc == 3 && strcmp(argv[2], "--control") == 0;
+    const bool provision_brake = argc == 3 && strcmp(argv[2], "--provision-brake-eeprom") == 0;
+
+    if (provision_brake) {
+        return provision_brake_eeprom(argv[1], &g_running);
+    }
 
     if (control) {
-        printf("Mode KONTROL INTERAKTIF: 3 Servo siap digerakkan Maju/Mundur via stdin (Hold-to-Jog @ %d RPM).\n", initial_rpm);
+        printf("Mode KONTROL INTERAKTIF: bus standby, servo disabled; START_TARGETS enables and moves (@ %d RPM).\n", initial_rpm);
         printf("Kecepatan pelan & aman untuk motor di atas meja tanpa mounting.\n");
     } else if (rotate || dance) {
         printf("Uji POROS BEBAS: Rem harus dilepas (PSU 24V) dan poros bebas dari beban. Ctrl+C untuk stop darurat.\n");

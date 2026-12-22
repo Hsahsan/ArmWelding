@@ -1,13 +1,17 @@
 // Shared verified bus setup: no-enable communication test or bounded PP trial.
 // Reference: LC-E manual sections 6.1, 6.3, 6.4.2 and SOEM v2.0.0 simple_ng.
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 #include <signal.h>
+#include <pthread.h>
 #include <sched.h>
 #include <time.h>
 #include "soem/soem.h"
@@ -15,6 +19,12 @@
 #include "lc10e_esi.h"
 #include "pdo_iomap.h"
 #include "motion_trial.h"
+#include "brake_output.h"
+#include "drive_recovery.h"
+#include "weld_output.h"
+#include "start_controller.h"
+#include "profile_sdo.h"
+#include "pdo_torque.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <string>
@@ -60,18 +70,21 @@ void states(ecx_contextt *ctx)
     errors(ctx);
 }
 
-void request_state(ecx_contextt *ctx, uint16_t wanted)
+void request_state(ecx_contextt *ctx, uint16_t wanted, bool ack_error = false)
 {
+    if (ack_error) ecx_readstate(ctx);
     // Address each known slave, so the write response identifies the recipient.
     for (int i = 1; i <= ctx->slavecount; ++i) {
-        ctx->slavelist[i].state = wanted;
+        const bool needs_ack = ack_error && (ctx->slavelist[i].state & EC_STATE_ERROR);
+        const uint16_t cmd_state = needs_ack ? uint16_t(wanted | EC_STATE_ACK) : wanted;
+        ctx->slavelist[i].state = cmd_state;
         int wkc = ecx_writestate(ctx, i);
         if (wkc <= 0) {
             osal_usleep(10000);
             wkc = ecx_writestate(ctx, i);
         }
         printf("Request slave %d addr=0x%04X -> state=0x%02X: write WKC=%d\n",
-               i, ctx->slavelist[i].configadr, wanted, wkc);
+               i, ctx->slavelist[i].configadr, cmd_state, wkc);
     }
 }
 
@@ -98,13 +111,19 @@ void state_registers(ecx_contextt *ctx, int slave)
     }
 }
 
-bool state(ecx_contextt *ctx, uint16_t wanted)
+bool state(ecx_contextt *ctx, uint16_t wanted, bool ack_error = false)
 {
-    request_state(ctx, wanted);
+    const bool allow_ack = ack_error && (wanted == EC_STATE_PRE_OP || wanted == EC_STATE_INIT);
+    request_state(ctx, wanted, allow_ack);
     bool ok = true;
     // Always wait for actual state, even when a write acknowledgement was lost.
     for (int i = 1; i <= ctx->slavecount; ++i) {
         if (!reached(ctx, i, wanted, EC_TIMEOUTSTATE)) {
+            if (allow_ack && (ctx->slavelist[i].state & EC_STATE_ERROR)) {
+                ctx->slavelist[i].state = uint16_t(wanted | EC_STATE_ACK);
+                ecx_writestate(ctx, i);
+                if (reached(ctx, i, wanted, EC_TIMEOUTSTATE)) continue;
+            }
             printf("Slave %d gagal mencapai state 0x%02X; actual=0x%02X.\n",
                    i, wanted, ctx->slavelist[i].state);
             state_registers(ctx, i);
@@ -123,7 +142,8 @@ struct Layout {
     std::vector<uint32_t> entries;
     int bytes = 0;
     int control = -1, target = -1, mode = -1, max_speed = -1;
-    int status = -1, error = -1, position = -1;
+    int status = -1, error = -1, position = -1, following_error = -1, digital_inputs = -1;
+    PdoTorqueField torque;
 
     explicit Layout(uint16_t index) : assignment(index) {}
 
@@ -206,6 +226,13 @@ struct Layout {
                 if (index == 0x6041) { expected_bits = 16; offset = &status; }
                 if (index == 0x603f) { expected_bits = 16; offset = &error; }
                 if (index == 0x6064) { expected_bits = 32; offset = &position; }
+                if (index == 0x60f4) { expected_bits = 32; offset = &following_error; }
+                if (index == 0x60fd) { expected_bits = 32; offset = &digital_inputs; }
+                if (!torque.observe(index, sub, bits, bytes)) {
+                    printf("PDO %04X:%02zX: objek torque 6077 harus subindex 0, 16 bit, tanpa duplikasi.\n",
+                           mapping, i + 1);
+                    return false;
+                }
             }
             bool duplicate = false;
             if (is_rx && index) {
@@ -340,6 +367,7 @@ static int run_bus(const char *ifname, const volatile sig_atomic_t *running, boo
     rx.from_esi = tx.from_esi = use_esi;
     if (use_esi) printf("Profil ESI LC10E V1.04: 766/402/204, PDO 1702/1B02, 15/28 byte.\n");
     bool dc_active = false;
+    uint16_t brake_release_delay_ms = 0, brake_engage_delay_ms = 0;
     bool ok = [&]() {
         if (ecx_config_init(ctx) <= 0) {
             printf("Tidak ada slave ditemukan.\n");
@@ -352,8 +380,8 @@ static int run_bus(const char *ifname, const volatile sig_atomic_t *running, boo
                    i, s.eep_man, s.eep_id, s.hasdc);
             printf("Identitas EEPROM Slave %d: name=%s revision=%08X\n", i, s.name, s.eep_rev);
         }
-        if (ctx->slavecount < 1 || ctx->slavecount > 3) {
-            printf("Uji mendukung 1 hingga 3 drive yang telah teridentifikasi (766/402).\n");
+        if (ctx->slavecount < 1 || ctx->slavecount > 6) {
+            printf("Uji mendukung 1 hingga 6 drive yang telah teridentifikasi (766/402).\n");
             return false;
         }
         for (int i = 1; i <= ctx->slavecount; ++i) {
@@ -385,34 +413,86 @@ static int run_bus(const char *ifname, const volatile sig_atomic_t *running, boo
             printf("Slave %d Awal: SW=%04X ERR=%04X posisi=%d mode=%d\n",
                    i, etohs(sw), etohs(error), initial_positions[i], mode);
             /* Jika drive fault (dari sesi sebelumnya yang crash), coba fault reset
-             * sebelum batal. Hanya untuk mode motion/control (rem sudah dilepas, aman). */
-            const bool has_fault = (etohs(sw) & 8) || etohs(error);
-            if ((etohs(sw) & 0x0004) || ((motion || control_mode) && has_fault)) {
-                if ((motion || control_mode) && has_fault && !(etohs(sw) & 0x0004)) {
-                    printf("Slave %d fault terdeteksi (SW=%04X ERR=%04X); mencoba fault reset...\n",
+             * sebelum batal. Hanya untuk mode motion/control (rem sudah dilepas, aman).
+             * ERR=0x0E08 = Position Following Error: recoverable, coba reset multi-kali. */
+            const uint16_t sw_val = etohs(sw);
+            const uint16_t err_val = etohs(error);
+            const bool battery_warning_only =
+                !(sw_val & 0x0008) && (sw_val & 0x0080) && err_val == lc_e_encoder_battery_error;
+            if (battery_warning_only) {
+                printf("Slave %d WARNING Er.730 (SW=%04X ERR=%04X): tegangan baterai encoder rendah (<3.0V), drive tidak fault; lanjut ke OP (ganti baterai saat power menyala).\n",
+                       i, sw_val, err_val);
+            }
+            const bool has_fault = (sw_val & 8) || (err_val && !battery_warning_only);
+            if ((sw_val & 0x0004) || ((motion || control_mode) && has_fault)) {
+                if ((motion || control_mode) && has_fault && !(sw_val & 0x0004)) {
+                    printf("Slave %d fault terdeteksi (SW=%04X ERR=%04X); mencoba fault reset (maks 3x)...\n",
                            i, etohs(sw), etohs(error));
-                    /* CiA402 Fault Reset: bit 7 rising edge pada 6040h */
-                    uint16_t cw_reset = htoes(0x0080); int sz = 2;
-                    ecx_SDOwrite(ctx, i, 0x6040, 0, FALSE, sz, &cw_reset, EC_TIMEOUTRXM);
-                    osal_usleep(100000);  /* 100ms: drive proses reset */
-                    uint16_t cw_zero = 0; sz = 2;
-                    ecx_SDOwrite(ctx, i, 0x6040, 0, FALSE, sz, &cw_zero, EC_TIMEOUTRXM);
-                    osal_usleep(100000);
-                    /* Baca ulang status setelah reset */
-                    if (!read_sdo(ctx, i, 0x6041, 0, sw) || !read_sdo(ctx, i, 0x603f, 0, error)) return false;
-                    printf("Slave %d setelah reset: SW=%04X ERR=%04X\n", i, etohs(sw), etohs(error));
-                    if (etohs(error)) {
-                        printf("Slave %d fault aktif setelah reset (ERR=%04X); matikan dan hidupkan drive.\n", i, etohs(error));
+                    bool cleared = false;
+                    bool used_battery_reset = false;
+                    const auto write_reset16 = [&](uint16_t index, uint8_t sub, uint16_t value) {
+                        uint16_t wire = htoes(value);
+                        return ecx_SDOwrite(ctx, i, index, sub, FALSE, sizeof(wire), &wire, EC_TIMEOUTRXM) > 0;
+                    };
+                    const auto pause_reset_ms = [](int ms) {
+                        if (ms > 0) osal_usleep(uint32_t(ms) * 1000u);
+                    };
+                    for (int attempt = 1; attempt <= 3 && !cleared; ++attempt) {
+                        /* Lichuan P0D.20=2 (bila 0x7305) lalu P0D.01=1 + CiA402 Fault Reset bit 7 */
+                        if (etohs(error) == lc_e_encoder_battery_error) {
+                            used_battery_reset = true;
+                            printf("Slave %d ERR=7305 (Er.731/encoder battery) terdeteksi; menjalankan P0D.20=2 -> P0D.01=1...\n", i);
+                            reset_encoder_battery_fault(write_reset16, pause_reset_ms);
+                        } else {
+                            reset_drive_alarm(write_reset16, pause_reset_ms);
+                        }
+                        uint16_t cw_reset = htoes(0x0080); int sz = 2;
+                        ecx_SDOwrite(ctx, i, 0x6040, 0, FALSE, sz, &cw_reset, EC_TIMEOUTRXM);
+                        osal_usleep(150000);  /* 150ms: drive proses reset */
+                        uint16_t cw_zero = 0; sz = 2;
+                        ecx_SDOwrite(ctx, i, 0x6040, 0, FALSE, sz, &cw_zero, EC_TIMEOUTRXM);
+                        osal_usleep(150000);
+                        /* Baca ulang status setelah reset */
+                        if (!read_sdo(ctx, i, 0x6041, 0, sw) || !read_sdo(ctx, i, 0x603f, 0, error)) return false;
+                        printf("Slave %d setelah reset #%d: SW=%04X ERR=%04X\n",
+                               i, attempt, etohs(sw), etohs(error));
+                        const uint16_t sw_after = etohs(sw);
+                        const uint16_t err_after = etohs(error);
+                        const bool after_warning_only =
+                            !(sw_after & 0x0008) && (sw_after & 0x0080) && err_after == lc_e_encoder_battery_error;
+                        if ((!(sw_after & 8) && !err_after) || after_warning_only) {
+                            cleared = true;
+                            printf("Slave %d fault berhasil direset via SDO (percobaan %d).\n", i, attempt);
+                        } else if (err_after == 0x0E08 || err_after == 0x8611) {
+                            /* ERR=0x0E08: Position Following Error (recoverable).
+                             * ERR=0x8611: Position Controller Error (recoverable).
+                             * Drive akan membersihkan ini saat PDO loop aktif di OP. */
+                            printf("Slave %d ERR=%04X = Position Following Error (recoverable).\n",
+                                   i, etohs(error));
+                            printf("Slave %d: melanjutkan ke OP -- PDO fault reset akan membersihkan ini.\n", i);
+                            cleared = true;  /* anggap ok, PDO reset akan selesaikan */
+                        }
+                    }
+                    if (!cleared && control_mode && !etohs(error) && (etohs(sw) & 8)) {
+                        cleared = true;
+                    }
+                    if (!cleared) {
+                        printf("Slave %d: fault tidak dapat direset (ERR=%04X SW=%04X).\n",
+                               i, etohs(error), etohs(sw));
+                        printf("  >> Solusi: Matikan dan nyalakan ulang drive secara fisik (power cycle).\n");
+                        printf("  >> Periksa: kabel encoder, kabel daya motor, beban mekanis.\n");
                         return false;
                     }
+                    if (used_battery_reset) {
+                        if (!read_sdo(ctx, i, 0x6064, 0, position)) return false;
+                        initial_positions[i] = int32_t(etohl(position));
+                        printf("ER731_RESET_DONE: slave=%d\n", i);
+                        printf("Slave %d posisi setelah reset Er.731: %d\n", i, initial_positions[i]);
+                    }
                     if (etohs(sw) & 8) {
-                        /* ERR=0000 tapi fault bit masih set: kemungkinan sisa sesi sebelumnya
-                         * yang crash (sync error). SDO reset pada LC10E tidak selalu efektif
-                         * di PRE-OP. PDO rising-edge fault reset akan dicoba saat OP aktif. */
+                        /* ERR=0000 tapi fault bit masih set: akan di-reset via PDO saat OP aktif. */
                         printf("Slave %d SW=%04X: fault bit sisa (ERR=0000); "
                                "akan direset via PDO saat OP.\n", i, etohs(sw));
-                    } else {
-                        printf("Slave %d fault berhasil direset via SDO; melanjutkan uji.\n", i);
                     }
                 } else {
                     printf("Slave %d servo sudah enabled atau fault permanen; uji dibatalkan.\n", i);
@@ -447,44 +527,85 @@ static int run_bus(const char *ifname, const volatile sig_atomic_t *running, boo
                    ctx->slavecount);
             uint32_t speed = (initial_rpm > 0) ? (uint32_t)((uint64_t)initial_rpm * 131072 / 60) : 0;
             if (initial_rpm > 0 && speed < 2184) speed = 2184;
-            // 8,000,000 pulses/s = ~3662 RPM (mencakup batas penuh 3000 RPM = 6,553,600 pulses/s)
-            const uint32_t max_profile_vel = 8000000;
-            // Akselerasi 5,000,000 pulses/s^2 (halus, stabil, dan responsif dari 0 hingga 3000 RPM)
-            const uint32_t accel = 5000000;
-            const uint32_t quick_stop_accel = 10000000;
-
             auto write_sdo_checked = [&](int slave, uint16_t index, uint8_t sub, int size, uint32_t value) -> bool {
-                uint8_t bytes[4]{};
-                for (int i = 0; i < size; ++i) bytes[i] = uint8_t(value >> (i * 8));
-                int wkc = ecx_SDOwrite(ctx, slave, index, sub, FALSE, size, bytes, EC_TIMEOUTRXM);
-                uint8_t rb_bytes[4]{};
-                int actual_sz = size;
-                int r_wkc = ecx_SDOread(ctx, slave, index, sub, FALSE, &actual_sz, rb_bytes, EC_TIMEOUTRXM);
-                uint32_t readback = 0;
-                for (int i = 0; i < size; ++i) readback |= uint32_t(rb_bytes[i]) << (i * 8);
-                bool ok = (wkc > 0 && r_wkc > 0 && readback == value);
-                printf("Slave %d SDO 0x%04X:%02X = %u -> WKC=%d readback=%u [%s]\n",
-                       slave, index, sub, value, wkc, readback, ok ? "OK" : "WARN");
-                return wkc > 0;
+                const auto result = verified_sdo_write(size, value,
+                    [&](int write_size, uint8_t *bytes) {
+                        return ecx_SDOwrite(ctx, slave, index, sub, FALSE,
+                                            write_size, bytes, EC_TIMEOUTRXM);
+                    },
+                    [&](int &actual_size, uint8_t *bytes) {
+                        return ecx_SDOread(ctx, slave, index, sub, FALSE,
+                                           &actual_size, bytes, EC_TIMEOUTRXM);
+                    });
+                printf("Slave %d SDO 0x%04X:%02X = %u -> write_WKC=%d read_WKC=%d "
+                       "size=%d/%d readback=%u [%s] reason=%s\n",
+                       slave, index, sub, value, result.write_wkc, result.read_wkc,
+                       result.actual_size, size, result.readback, result.ok() ? "OK" : "ERROR",
+                       sdo_write_failure_name(result.failure));
+                if (!result.ok()) errors(ctx);
+                return result.ok();
             };
 
             for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                // 1. Modes of Operation: PP (1)
-                write_sdo_checked(slv, 0x6060, 0, 1, 1);
-                // 2. Profile Velocity (6081h) -> Set to max profile velocity ceiling
-                write_sdo_checked(slv, 0x6081, 0, 4, max_profile_vel);
-                // 3. Max Profile Velocity (607Fh) -> Set to max profile velocity ceiling
-                write_sdo_checked(slv, 0x607F, 0, 4, max_profile_vel);
-                // 4. Profile Acceleration (6083h)
-                write_sdo_checked(slv, 0x6083, 0, 4, accel);
-                // 5. Profile Deceleration (6084h)
-                write_sdo_checked(slv, 0x6084, 0, 4, accel);
-                // 6. Quick Stop Deceleration (6085h)
-                write_sdo_checked(slv, 0x6085, 0, 4, quick_stop_accel);
-                // 7. Quick Stop Option Code (605Ah = 2: slow down on quick stop ramp)
-                write_sdo_checked(slv, 0x605A, 0, 2, 2);
-                // 8. Max Torque (6072h = 1000: 100.0% rated torque limit)
-                write_sdo_checked(slv, 0x6072, 0, 2, 1000);
+                const auto read_brake = [&](uint16_t index, uint8_t sub, uint16_t &value) {
+                    uint16_t wire = 0;
+                    if (!read_sdo(ctx, slv, index, sub, wire)) return false;
+                    value = etohs(wire);
+                    return true;
+                };
+                const auto write_brake = [&](uint16_t index, uint8_t sub, uint16_t value) {
+                    uint16_t wire = htoes(value);
+                    return ecx_SDOwrite(ctx, slv, index, sub, FALSE, sizeof(wire), &wire, EC_TIMEOUTRXM) > 0;
+                };
+                const auto read_u32 = [&](uint16_t index, uint8_t sub, uint32_t &value) {
+                    uint32_t wire = 0;
+                    if (!read_sdo(ctx, slv, index, sub, wire)) return false;
+                    value = etohl(wire);
+                    return true;
+                };
+                const auto write_u32 = [&](uint16_t index, uint8_t sub, uint32_t value) {
+                    uint32_t wire = htoel(value);
+                    return ecx_SDOwrite(ctx, slv, index, sub, FALSE, sizeof(wire), &wire, EC_TIMEOUTRXM) > 0;
+                };
+                const auto pause_brake_ms = [](int ms) {
+                    if (ms > 0) osal_usleep(uint32_t(ms) * 1000u);
+                };
+                if (slv == weld_slave_id) {
+                    (void)clear_stale_ethercat_weld_mode(read_brake, write_brake, write_u32, pause_brake_ms);
+                    const WeldApplyResult wres = set_do1_weld_output_ethercat(
+                        false, read_brake, write_brake, read_u32, write_u32, pause_brake_ms);
+                    if (!wres.ok) {
+                        printf("WELD_ERROR: slave=%d failed to initialize DO1 weld output OFF (reason=%s).\n",
+                               weld_slave_id, wres.reason.empty() ? "unknown" : wres.reason.c_str());
+                        return false;
+                    }
+                    if (wres.do_mon_before >= 0 && wres.do_mon_after >= 0)
+                        printf("WELD_OUTPUT: state=0 slave=%d mode=60FE force=0 mask=0x00000000 out=0x00000000 do_mon=0x%02X->0x%02X\n",
+                               weld_slave_id, wres.do_mon_before, wres.do_mon_after);
+                    else
+                        printf("WELD_OUTPUT: state=0 slave=%d mode=60FE force=0 mask=0x00000000 out=0x00000000\n",
+                               weld_slave_id);
+                }
+                if (!configure_do2_brake(read_brake, write_brake, pause_brake_ms)) {
+                    printf("BRAKE_AUTO_ERROR: slave=%d; DO2 BK configuration/readback failed, or forced/external DO source active. Enable cancelled.\n", slv);
+                    return false;
+                }
+                printf("BRAKE_AUTO_CONFIG: slave=%d do2_function=9 do2_logic=%u source=0 force=0\n", slv, brake_do2_logic);
+                uint16_t release = 0, engage = 0, rotating = 0;
+                if (!read_brake(0x2002, 0x0A, release) || release > 500
+                    || !read_brake(0x2002, 0x0B, engage) || engage > 1000
+                    || !read_brake(0x2002, 0x0D, rotating) || rotating > 1000) {
+                    printf("BRAKE_AUTO_ERROR: slave=%d brake timing readback failed.\n", slv);
+                    return false;
+                }
+                brake_release_delay_ms = std::max(brake_release_delay_ms, release);
+                brake_engage_delay_ms = std::max(brake_engage_delay_ms, std::max(engage, rotating));
+                if (!configure_profile_sdos([&](const ProfileSdoSetting &setting) {
+                        return write_sdo_checked(slv, setting.index, setting.sub, setting.size, setting.value);
+                    })) {
+                    printf("PROFILE_CONFIG_ERROR: slave=%d; PP profile write/readback failed. Enable cancelled.\n", slv);
+                    return false;
+                }
             }
             commanded_mode = 1;
             maximum_speed = htoel(speed);
@@ -614,428 +735,607 @@ static int run_bus(const char *ifname, const volatile sig_atomic_t *running, boo
             return motion->run_cycle(ctx, running);
         }
         if (control_mode) {
-            // 1. Verifikasi mode display 0x6061 (harus 1 untuk Profile Position)
-            for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                uint8_t mode_disp = 0;
-                int sz = 1;
-                ecx_SDOread(ctx, slv, 0x6061, 0, FALSE, &sz, &mode_disp, EC_TIMEOUTRXM);
-                printf("Slave %d: Modes of Operation Display (0x6061) = %d [%s]\n",
-                       slv, mode_disp, mode_disp == 1 ? "PP OK" : "BUKAN PP");
-            }
-
-            // 2. Cek apakah ada slave dalam status FAULT (sw & 0x0008). Jika ada, lakukan auto-reset.
-            for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                uint16_t sw = get16(ctx->slavelist[slv].inputs + tx.status);
-                if (sw & 0x0008) {
-                    printf("Slave %d terdeteksi Fault (SW=%04X); melakukan auto-reset via PDO...\n", slv, sw);
-                    for (int i = 0; i < 75 && *running; ++i) {
-                        clock.wait(ctx->DCtime, running);
-                        uint16_t cw = htoes(0x0080);
-                        memcpy(ctx->slavelist[slv].outputs + rx.control, &cw, 2);
-                        ecx_send_processdata(ctx);
-                        ecx_receive_processdata(ctx, EC_TIMEOUTRET);
-                    }
-                    for (int i = 0; i < 25 && *running; ++i) {
-                        clock.wait(ctx->DCtime, running);
-                        uint16_t cw = 0x0000;
-                        memcpy(ctx->slavelist[slv].outputs + rx.control, &cw, 2);
-                        ecx_send_processdata(ctx);
-                        ecx_receive_processdata(ctx, EC_TIMEOUTRET);
+            auto drop_rt_priority = []() {
+                struct sched_param sp{};
+                sp.sched_priority = 0;
+                pthread_setschedparam(pthread_self(), SCHED_OTHER, &sp);
+            };
+            // Verify 0x6061 == 1 on a non-RT thread while pumping 4ms PDO frames so DC SYNC0 never starves.
+            std::atomic<bool> mode_check_done{false};
+            std::atomic<int> failed_slave{0};
+            std::thread mode_thread([&]() {
+                drop_rt_priority();
+                for (int slv = 1; slv <= ctx->slavecount; ++slv) {
+                    uint8_t mode_disp = 0;
+                    int sz = 1;
+                    if (ecx_SDOread(ctx, slv, 0x6061, 0, FALSE, &sz, &mode_disp, EC_TIMEOUTRXM) <= 0
+                        || sz != 1 || mode_disp != 1) {
+                        failed_slave.store(slv, std::memory_order_release);
+                        break;
                     }
                 }
-            }
-
-            // 3. CiA402 Enable Sequence (0x0106 -> 0x0107 -> 0x010F)
-            printf("Mengaktifkan CiA402 Enable sequence untuk %d servo...\n", ctx->slavecount);
-            const uint16_t commands[] = {0x0106, 0x0107, 0x010F};
-            const uint16_t statuses[] = {0x0021, 0x0023, 0x0027};
-            for (int step = 0; step < 3; ++step) {
-                const int64_t end_t = now_ns() + 3000000000LL;
-                bool step_ok = false;
-                while (now_ns() < end_t && *running) {
-                    if (!clock.wait(ctx->DCtime, running)) return false;
-                    for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                        auto &s = ctx->slavelist[slv];
-                        uint16_t cw = htoes(commands[step]);
-                        memcpy(s.outputs + rx.control, &cw, 2);
-                        memcpy(s.outputs + rx.target, s.inputs + tx.position, 4);
-                    }
-                    ecx_send_processdata(ctx);
-                    ecx_receive_processdata(ctx, EC_TIMEOUTRET);
-                    bool all_reached = true;
-                    for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                        uint16_t sw = get16(ctx->slavelist[slv].inputs + tx.status);
-                        if ((sw & 0x006F) != statuses[step]) {
-                            all_reached = false;
-                            break;
-                        }
-                    }
-                    if (all_reached) { step_ok = true; break; }
-                }
-                if (!step_ok) {
-                    printf("Timeout CiA402 enable step %d\n", step);
-                    return false;
+                mode_check_done.store(true, std::memory_order_release);
+            });
+            bool bus_ok = true;
+            while (!mode_check_done.load(std::memory_order_acquire)) {
+                if (!*running || !clock.wait(ctx->DCtime, running) || !exchange(ctx, expected, false, rx, tx)) {
+                    bus_ok = false;
+                    break;
                 }
             }
-
-            // 4. Masuk ke mode STANDBY: kirim 0x000F (Bit 8 HALT dilepas, Bit 4 New Setpoint = 0)
-            //    sehingga servo siap menerima setpoint baru dan Bit 12 (Set-point Ack) nol.
-            for (int i = 0; i < 50 && *running; ++i) {
-                clock.wait(ctx->DCtime, running);
+            mode_thread.join();
+            if (!bus_ok) return false;
+            if (const int bad_slv = failed_slave.load(std::memory_order_acquire)) {
+                printf("START_ERROR: slave=%d PP mode readback failed; no enable.\n", bad_slv);
+                return false;
+            }
+            auto feedback = [&]() {
+                std::vector<DriveFeedback> out;
+                for (int slv = 1; slv <= ctx->slavecount; ++slv) {
+                    auto *in = ctx->slavelist[slv].inputs;
+                    out.push_back({get32(in + tx.position), get16(in + tx.status), get16(in + tx.error)});
+                }
+                return out;
+            };
+            auto pump_disabled_cycle = [&](const std::vector<uint16_t> &cws, std::vector<DriveFeedback> &frames_out) -> bool {
+                if (!*running || !clock.wait(ctx->DCtime, running)) return false;
                 for (int slv = 1; slv <= ctx->slavecount; ++slv) {
                     auto &s = ctx->slavelist[slv];
-                    uint16_t cw = htoes(0x000F);
-                    memcpy(s.outputs + rx.control, &cw, 2);
+                    const uint16_t cw = (slv - 1 < int(cws.size())) ? cws[slv - 1] : 0;
+                    uint16_t wire_cw = htoes(cw);
+                    memcpy(s.outputs + rx.control, &wire_cw, 2);
                     memcpy(s.outputs + rx.target, s.inputs + tx.position, 4);
+                    if (rx.mode >= 0) { const int8_t m = 1; memcpy(s.outputs + rx.mode, &m, 1); }
                 }
                 ecx_send_processdata(ctx);
-                ecx_receive_processdata(ctx, EC_TIMEOUTRET);
+                const int actual = ecx_receive_processdata(ctx, EC_TIMEOUTRET);
+                if (actual == expected) frames_out = feedback();
+                return true;
+            };
+            auto frames = feedback();
+            const std::vector<uint16_t> zero_cws(ctx->slavecount, 0);
+            for (int c = 0; c < 2; ++c) {
+                if (!pump_disabled_cycle(zero_cws, frames)) return false;
             }
-
-            printf("READY_FOR_CONTROL: slaves=%d rpm=%d\n", ctx->slavecount, initial_rpm);
+            const auto needs_startup_reset = [](const DriveFeedback &f) {
+                return !f.enabled() && f.fault() && (f.error == lc_e_encoder_battery_error
+                    || ((f.status & 8) && (f.error == 0 || f.error == 0x0E08 || f.error == 0x8611)));
+            };
+            const auto pause_sdo_ms = [](int ms) {
+                if (ms > 0) osal_usleep(uint32_t(ms) * 1000u);
+            };
+            bool attempted_startup_reset = false;
+            std::vector<bool> emitted_er731_done(ctx->slavecount + 1, false);
+            for (int attempt = 1; attempt <= 2; ++attempt) {
+                std::vector<std::pair<int, uint16_t>> targets;
+                for (int slv = 1; slv <= ctx->slavecount; ++slv) {
+                    const auto &f = frames[slv - 1];
+                    if (needs_startup_reset(f)) targets.push_back({slv, f.error});
+                }
+                if (targets.empty()) break;
+                attempted_startup_reset = true;
+                printf("ER731_AUTO_RESET: attempt=%d slaves=%zu\n", attempt, targets.size());
+                for (const auto &t : targets) {
+                    const auto &f = frames[t.first - 1];
+                    printf("Slave %d OP fault awal (SW=%04X ERR=%04X); menjalankan auto-reset...\n",
+                           t.first, f.status, f.error);
+                }
+                std::atomic<bool> reset_done{false};
+                std::thread reset_thread([&]() {
+                    drop_rt_priority();
+                    for (const auto &t : targets) {
+                        auto write_s = [&](uint16_t idx, uint8_t sub, uint16_t val) {
+                            uint16_t wire = htoes(val);
+                            return ecx_SDOwrite(ctx, t.first, idx, sub, FALSE, sizeof(wire), &wire, EC_TIMEOUTRXM) > 0;
+                        };
+                        if (t.second == lc_e_encoder_battery_error) {
+                            reset_encoder_battery_fault(write_s, pause_sdo_ms);
+                        } else {
+                            reset_drive_alarm(write_s, pause_sdo_ms);
+                        }
+                    }
+                    reset_done.store(true, std::memory_order_release);
+                });
+                bool reset_bus_ok = true;
+                while (!reset_done.load(std::memory_order_acquire)) {
+                    if (!pump_disabled_cycle(zero_cws, frames)) { reset_bus_ok = false; break; }
+                }
+                reset_thread.join();
+                if (!reset_bus_ok) return false;
+                std::vector<uint16_t> pulse_cws(ctx->slavecount, 0);
+                for (const auto &t : targets) pulse_cws[t.first - 1] = 0x0080;
+                for (int c = 0; c < 50; ++c) {
+                    if (!pump_disabled_cycle(pulse_cws, frames)) return false;
+                }
+                for (int c = 0; c < 40; ++c) {
+                    if (!pump_disabled_cycle(zero_cws, frames)) return false;
+                }
+                for (const auto &t : targets) {
+                    if (t.second == lc_e_encoder_battery_error && !emitted_er731_done[t.first]) {
+                        emitted_er731_done[t.first] = true;
+                        printf("ER731_RESET_DONE: slave=%d\n", t.first);
+                    }
+                    const auto &f = frames[t.first - 1];
+                    printf("Slave %d setelah OP auto-reset #%d: SW=%04X ERR=%04X pos=%d\n",
+                           t.first, attempt, f.status, f.error, f.position);
+                }
+            }
+            if (attempted_startup_reset
+                && std::any_of(frames.begin(), frames.end(), [](const DriveFeedback &f) { return f.fault(); })) {
+                printf("ER731_AUTO_RESET: fault masih aktif setelah 2 percobaan (periksa kabel/baterai encoder); kontrol gerak tetap diblokir.\n");
+            }
+            StartController controller(ctx->slavecount, brake_release_delay_ms, brake_engage_delay_ms);
+            controller.rpm = std::max(1, std::min(initial_rpm, max_motor_rpm));
+            std::mutex sdo_mutex;
+            auto sdo_read16 = [&](int slv, uint16_t idx, uint8_t sub, uint16_t &val) {
+                std::lock_guard<std::mutex> lock(sdo_mutex);
+                int sz = sizeof(val);
+                uint16_t raw = 0;
+                if (ecx_SDOread(ctx, slv, idx, sub, FALSE, &sz, &raw, EC_TIMEOUTRXM) <= 0 || sz != sizeof(val))
+                    return false;
+                val = etohs(raw);
+                return true;
+            };
+            auto sdo_write16 = [&](int slv, uint16_t idx, uint8_t sub, uint16_t val) {
+                std::lock_guard<std::mutex> lock(sdo_mutex);
+                uint16_t raw = htoes(val);
+                return ecx_SDOwrite(ctx, slv, idx, sub, FALSE, sizeof(raw), &raw, EC_TIMEOUTRXM) > 0;
+            };
+            auto sdo_read32 = [&](int slv, uint16_t idx, uint8_t sub, uint32_t &val) {
+                std::lock_guard<std::mutex> lock(sdo_mutex);
+                int sz = sizeof(val);
+                uint32_t raw = 0;
+                if (ecx_SDOread(ctx, slv, idx, sub, FALSE, &sz, &raw, EC_TIMEOUTRXM) <= 0 || sz != sizeof(val))
+                    return false;
+                val = etohl(raw);
+                return true;
+            };
+            auto sdo_write32 = [&](int slv, uint16_t idx, uint8_t sub, uint32_t val) {
+                std::lock_guard<std::mutex> lock(sdo_mutex);
+                uint32_t raw = htoel(val);
+                return ecx_SDOwrite(ctx, slv, idx, sub, FALSE, sizeof(raw), &raw, EC_TIMEOUTRXM) > 0;
+            };
+            bool wkc_ok = true;
+            bool brake_primed = false;
+            bool pending_start_prime = false;
+            StartRequest pending_start_req{};
+            bool pending_path_prime = false;
+            PathRequest pending_path_req{};
+            bool pending_free_drive_prime = false;
+            AsyncWeldWorker weld_worker(
+                [&](bool enable) -> WeldApplyResult {
+                    if (ctx->slavecount < weld_slave_id) return {};
+                    auto read_w16 = [&](uint16_t idx, uint8_t sub, uint16_t &val) { return sdo_read16(weld_slave_id, idx, sub, val); };
+                    auto write_w16 = [&](uint16_t idx, uint8_t sub, uint16_t val) { return sdo_write16(weld_slave_id, idx, sub, val); };
+                    auto read_w32 = [&](uint16_t idx, uint8_t sub, uint32_t &val) { return sdo_read32(weld_slave_id, idx, sub, val); };
+                    auto write_w32 = [&](uint16_t idx, uint8_t sub, uint32_t val) { return sdo_write32(weld_slave_id, idx, sub, val); };
+                    return set_do1_weld_output_ethercat(enable, read_w16, write_w16, read_w32, write_w32, pause_sdo_ms);
+                },
+                drop_rt_priority);
+            AsyncBrakePrimeWorker brake_prime_worker(
+                [&]() {
+                    // Wait for any pending Standby manual weld OFF (0x200D:12 -> 0) before priming J6 DO2 brake.
+                    for (int wait_i = 0; wait_i < 100 && weld_worker.busy(); ++wait_i) pause_sdo_ms(5);
+                    for (int slv = 1; slv <= ctx->slavecount; ++slv) {
+                        auto read_b = [&](uint16_t idx, uint8_t sub, uint16_t &val) { return sdo_read16(slv, idx, sub, val); };
+                        auto write_b = [&](uint16_t idx, uint8_t sub, uint16_t val) { return sdo_write16(slv, idx, sub, val); };
+                        if (!prime_do2_brake_in_op(read_b, write_b, pause_sdo_ms)) return false;
+                    }
+                    return true;
+                },
+                drop_rt_priority);
+            AsyncFaultResetWorker fault_reset_worker(
+                [&](const FaultResetRequest &req) -> FaultResetEvent {
+                    FaultResetEvent ev;
+                    bool all_ok = true;
+                    for (int slv = 1; slv <= ctx->slavecount; ++slv) {
+                        auto write_r = [&](uint16_t idx, uint8_t sub, uint16_t val) { return sdo_write16(slv, idx, sub, val); };
+                        const uint16_t err = (slv - 1 < int(req.slave_errors.size())) ? req.slave_errors[slv - 1] : 0;
+                        const uint16_t sw_val = (slv - 1 < int(req.slave_statuses.size())) ? req.slave_statuses[slv - 1] : 0;
+                        const bool is_battery_warning_only =
+                            !(sw_val & 0x0008) && (sw_val & 0x0080) && err == lc_e_encoder_battery_error;
+                        if (err == lc_e_encoder_battery_error && !is_battery_warning_only) {
+                            ev.battery_reset_slaves.push_back(slv);
+                            all_ok = reset_encoder_battery_fault(write_r, pause_sdo_ms) && all_ok;
+                        } else if ((err != 0 && !is_battery_warning_only) || (sw_val & 8)) {
+                            all_ok = reset_drive_alarm(write_r, pause_sdo_ms) && all_ok;
+                        }
+                    }
+                    ev.ok = all_ok;
+                    return ev;
+                },
+                drop_rt_priority);
+            auto drain_weld_events = [&]() {
+                for (const auto &ev : weld_worker.poll_events()) {
+                    if (ev.ok) {
+                        if (ev.do_mon_before >= 0 && ev.do_mon_after >= 0)
+                            printf("WELD_OUTPUT: state=%d slave=%d mode=60FE force=%u mask=0x%08X out=0x%08X do_mon=0x%02X->0x%02X\n",
+                                   ev.enable ? 1 : 0, weld_slave_id, ev.force_mode, ev.phys_mask, ev.phys_out,
+                                   ev.do_mon_before, ev.do_mon_after);
+                        else
+                            printf("WELD_OUTPUT: state=%d slave=%d mode=60FE force=%u mask=0x%08X out=0x%08X\n",
+                                   ev.enable ? 1 : 0, weld_slave_id, ev.force_mode, ev.phys_mask, ev.phys_out);
+                    } else {
+                        if (ev.do_mon_before >= 0 && ev.do_mon_after >= 0)
+                            printf("WELD_ERROR: slave=%d failed to set DO1 weld output to %d (reason=%s do_mon=0x%02X->0x%02X)\n",
+                                   weld_slave_id, ev.enable ? 1 : 0,
+                                   ev.reason.empty() ? "unknown" : ev.reason.c_str(),
+                                   ev.do_mon_before, ev.do_mon_after);
+                        else
+                            printf("WELD_ERROR: slave=%d failed to set DO1 weld output to %d (reason=%s)\n",
+                                   weld_slave_id, ev.enable ? 1 : 0,
+                                   ev.reason.empty() ? "unknown" : ev.reason.c_str());
+                    }
+                }
+            };
+            auto drain_fault_reset_events = [&](int64_t now_ts) {
+                for (const auto &ev : fault_reset_worker.poll_events()) {
+                    for (int slv : ev.battery_reset_slaves) {
+                        printf("ER731_RESET_DONE: slave=%d\n", slv);
+                    }
+                    printf("FAULT_RESET_SDO: done=1 ok=%d\n", ev.ok ? 1 : 0);
+                    if (controller.settled_disabled()) {
+                        controller.reset(now_ts, frames);
+                    }
+                }
+            };
+            auto cycle = [&](int64_t now) {
+                controller.tick(now, frames, wkc_ok);
+                const uint32_t base_speed = uint32_t(uint64_t(controller.rpm) * 131072 / 60);
+                for (int slv = 1; slv <= ctx->slavecount; ++slv) {
+                    auto *out = ctx->slavelist[slv].outputs;
+                    const auto &axis_out = controller.outputs[slv - 1];
+                    uint16_t cw = htoes(axis_out.control);
+                    uint32_t target = htoel(uint32_t(axis_out.target));
+                    memcpy(out + rx.control, &cw, 2);
+                    memcpy(out + rx.target, &target, 4);
+                    if (rx.max_speed >= 0) {
+                        const uint32_t axis_speed = (axis_out.mode == 8)
+                            ? 8000000u
+                            : std::max<uint32_t>(2184u, uint32_t(double(base_speed) * axis_out.speed_ratio));
+                        uint32_t sp = htoel(axis_speed);
+                        memcpy(out + rx.max_speed, &sp, 4);
+                    }
+                    if (rx.mode >= 0) { const int8_t m = axis_out.mode; memcpy(out + rx.mode, &m, 1); }
+                }
+                ecx_send_processdata(ctx);
+                const int actual = ecx_receive_processdata(ctx, EC_TIMEOUTRET);
+                wkc_ok = actual == expected;
+                if (wkc_ok) frames = feedback(); // Never consume invalid process input.
+                return actual;
+            };
+            printf("READY_FOR_CONTROL: slaves=%d rpm=%d expected_wkc=%d cycle_ns=%lld start_protocol=2\n",
+                   ctx->slavecount, controller.rpm, expected, (long long)period_ns);
+            printf("MOTION_STATE: state=STANDBY busy=0 request=0 reason=none\n");
             fflush(stdout);
-
-            int stdin_flags = fcntl(STDIN_FILENO, F_GETFL, 0);
+            const int stdin_flags = fcntl(STDIN_FILENO, F_GETFL, 0);
             fcntl(STDIN_FILENO, F_SETFL, stdin_flags | O_NONBLOCK);
-
-            std::string cmd_buffer;
-            int current_rpm = initial_rpm;
-            uint32_t current_speed = (current_rpm > 0) ? (uint32_t)((uint64_t)current_rpm * 131072 / 60) : 0;
-            if (current_rpm > 0 && current_speed < 2184) current_speed = 2184;
-
-            enum class MotionState {
-                IDLE,               // Holding position, CW = 0x000F
-                WAIT_CLEAR_ACK,     // Menunggu SW bit 12 nol sebelum menaikkan bit 4
-                SEND_NEW_SETPOINT,  // Mengirim CW = 0x003F sampai SW bit 12 == 1
-                MOVING,             // CW = 0x002F, motor berputar halus terus menerus
-                HALTING             // CW = 0x010F, deselerasi halus sampai berhenti
+            std::string buffer, last_state;
+            bool quit = false;
+            int bad_frames = 0;
+            int64_t next_stream = 0;
+            const auto print_drive_diagnostics = [&]() {
+                const size_t count = std::min(frames.size(), controller.outputs.size());
+                for (size_t axis = 0; axis < count; ++axis) {
+                    const auto &f = frames[axis];
+                    const auto &out = controller.outputs[axis];
+                    const auto &slave = ctx->slavelist[axis + 1];
+                    const PdoTorqueSample torq = read_pdo_torque(slave.inputs, slave.Ibytes, tx.torque, wkc_ok);
+                    const int32_t ferr = (wkc_ok && tx.following_error >= 0 && tx.following_error + 4 <= int(slave.Ibytes))
+                        ? get32(slave.inputs + tx.following_error) : 0;
+                    const uint32_t di = (wkc_ok && tx.digital_inputs >= 0 && tx.digital_inputs + 4 <= int(slave.Ibytes))
+                        ? uint32_t(get32(slave.inputs + tx.digital_inputs)) : 0u;
+                    printf("DRIVE_DIAGNOSTIC: slave=%zu sw=%04X err=%04X cw=%04X position=%d target=%d phase=%d feedback_valid=%d torq=%d ferr=%d di=%08X\n",
+                           axis + 1, f.status, f.error, out.control, f.position, out.target, int(out.phase), wkc_ok,
+                           torq.valid ? torq.value : 0, ferr, di);
+                }
             };
-
-            struct SlaveControlState {
-                MotionState state = MotionState::IDLE;
-                int32_t target_pos = 0;
-                uint16_t control_word = 0x000F;
-                int jog_dir = 0; // +1, -1, atau 0 (untuk langkah/step)
-                int64_t state_start_ns = 0;
+            auto drain_brake_prime_events = [&](int64_t now_ts) {
+                for (bool ok : brake_prime_worker.poll_events()) {
+                    if (ok) {
+                        brake_primed = true;
+                        printf("BRAKE_PRIMED: do2_logic=0->1\n");
+                        if (pending_start_prime) {
+                            pending_start_prime = false;
+                            if (!controller.start(pending_start_req, now_ts, frames, wkc_ok)) {
+                                printf("START_REJECTED: request=%u reason=%s\n", pending_start_req.id,
+                                       controller.reason.empty() ? "invalid_command" : controller.reason.c_str());
+                                print_drive_diagnostics();
+                            }
+                        } else if (pending_path_prime) {
+                            pending_path_prime = false;
+                            if (!controller.start_path(pending_path_req, now_ts, frames, wkc_ok)) {
+                                printf("START_REJECTED: request=%u reason=%s\n", pending_path_req.id,
+                                       controller.reason.empty() ? "invalid_command" : controller.reason.c_str());
+                                print_drive_diagnostics();
+                            }
+                        } else if (pending_free_drive_prime) {
+                            pending_free_drive_prime = false;
+                            if (!controller.set_free_drive(true, now_ts, frames, wkc_ok)) {
+                                printf("START_REJECTED: request=%u reason=%s\n", controller.request_id,
+                                       controller.reason.empty() ? "invalid_free_drive" : controller.reason.c_str());
+                                print_drive_diagnostics();
+                            }
+                        }
+                    } else {
+                        printf("BRAKE_AUTO_ERROR: failed to prime DO2 P04.05 0->1 in OP\n");
+                        if (pending_start_prime) {
+                            printf("START_REJECTED: request=%u reason=brake_prime_failed\n", pending_start_req.id);
+                            print_drive_diagnostics();
+                            pending_start_prime = false;
+                        }
+                        if (pending_path_prime) {
+                            printf("START_REJECTED: request=%u reason=brake_prime_failed\n", pending_path_req.id);
+                            print_drive_diagnostics();
+                            pending_path_prime = false;
+                        }
+                        if (pending_free_drive_prime) {
+                            printf("START_REJECTED: request=%u reason=brake_prime_failed\n", controller.request_id);
+                            print_drive_diagnostics();
+                            pending_free_drive_prime = false;
+                        }
+                    }
+                }
             };
-
-            std::vector<SlaveControlState> states(ctx->slavecount + 1);
-            for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                states[slv].target_pos = get32(ctx->slavelist[slv].inputs + tx.position);
-                states[slv].control_word = 0x000F;
-                states[slv].state = MotionState::IDLE;
-                states[slv].jog_dir = 0;
-                states[slv].state_start_ns = now_ns();
-            }
-
-            int64_t next_stream = now_ns();
-            int wkc_fail_count = 0;
-
-            while (*running) {
+            while (*running && !quit) {
                 if (!clock.wait(ctx->DCtime, running)) break;
                 const int64_t now = now_ns();
-
-                // 1. Baca perintah stdin secara non-blocking
-                char in_buf[512];
-                ssize_t n_read = read(STDIN_FILENO, in_buf, sizeof(in_buf) - 1);
-                if (n_read > 0) {
-                    in_buf[n_read] = '\0';
-                    cmd_buffer += in_buf;
-                    size_t newline_pos;
-                    while ((newline_pos = cmd_buffer.find('\n')) != std::string::npos) {
-                        std::string line = cmd_buffer.substr(0, newline_pos);
-                        cmd_buffer.erase(0, newline_pos + 1);
-                        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-                        if (line.empty()) continue;
-
-                        char verb[32]{};
-                        int target_slv = 0;
-                        if (sscanf(line.c_str(), "%31s", verb) == 1) {
-                            if (strcmp(verb, "JOG") == 0) {
-                                char dir_ch = '+';
-                                int req_rpm = current_rpm;
-                                if (sscanf(line.c_str(), "JOG %d %c %d", &target_slv, &dir_ch, &req_rpm) >= 2) {
-                                    int slv_start = (target_slv == 0) ? 1 : target_slv;
-                                    int slv_end   = (target_slv == 0) ? ctx->slavecount : target_slv;
-                                    int dir = (dir_ch == '-') ? -1 : 1;
-                                    if (req_rpm >= 0 && req_rpm != current_rpm) {
-                                        current_rpm = std::min(req_rpm, 3000);
-                                        current_speed = (current_rpm > 0) ? (uint32_t)((uint64_t)current_rpm * 131072 / 60) : 0;
-                                        if (current_rpm > 0 && current_speed < 2184) current_speed = 2184;
-                                        printf("[CMD] SET_RPM=%d (speed=%u)\n", current_rpm, current_speed);
-                                    }
-                                    if (current_rpm == 0) {
-                                        printf("[CMD] JOG diabaikan karena RPM = 0 (motor diam)\n");
-                                        fflush(stdout);
-                                        continue;
-                                    }
-                                    int32_t jog_chunk = std::max(int32_t(current_speed * 3), 1310720);
-                                    for (int s_idx = slv_start; s_idx <= slv_end; ++s_idx) {
-                                        if (s_idx >= 1 && s_idx <= ctx->slavecount) {
-                                            int32_t cur = get32(ctx->slavelist[s_idx].inputs + tx.position);
-                                            uint16_t sw = get16(ctx->slavelist[s_idx].inputs + tx.status);
-                                            states[s_idx].jog_dir = dir;
-                                            states[s_idx].target_pos = cur + (dir * jog_chunk);
-                                            states[s_idx].state_start_ns = now;
-                                            if (sw & 0x1000) {
-                                                // Bit 12 masih 1, lepas bit 4 dulu
-                                                states[s_idx].control_word = 0x000F;
-                                                states[s_idx].state = MotionState::WAIT_CLEAR_ACK;
-                                            } else {
-                                                // Bit 12 sudah 0, picu setpoint baru
-                                                states[s_idx].control_word = 0x003F;
-                                                states[s_idx].state = MotionState::SEND_NEW_SETPOINT;
-                                            }
-                                            printf("[CMD] JOG slave=%d dir=%c rpm=%d target=%d\n",
-                                                   s_idx, dir_ch, current_rpm, states[s_idx].target_pos);
-                                        }
-                                    }
-                                    fflush(stdout);
-                                }
-                            } else if (strcmp(verb, "HALT") == 0 || strcmp(verb, "STOP") == 0) {
-                                if (strcmp(verb, "STOP") == 0) target_slv = 0;
-                                else sscanf(line.c_str(), "HALT %d", &target_slv);
-                                int slv_start = (target_slv == 0) ? 1 : target_slv;
-                                int slv_end   = (target_slv == 0) ? ctx->slavecount : target_slv;
-                                for (int s_idx = slv_start; s_idx <= slv_end; ++s_idx) {
-                                    if (s_idx >= 1 && s_idx <= ctx->slavecount) {
-                                        states[s_idx].control_word = 0x010F; // Bit 8 HALT = 1
-                                        states[s_idx].state = MotionState::HALTING;
-                                        states[s_idx].jog_dir = 0;
-                                        states[s_idx].state_start_ns = now;
-                                        printf("[CMD] HALT slave=%d\n", s_idx);
-                                    }
-                                }
-                                fflush(stdout);
-                            } else if (strcmp(verb, "STEP") == 0) {
-                                int32_t delta = 0;
-                                int req_rpm = current_rpm;
-                                if (sscanf(line.c_str(), "STEP %d %d %d", &target_slv, &delta, &req_rpm) >= 2) {
-                                    int slv_start = (target_slv == 0) ? 1 : target_slv;
-                                    int slv_end   = (target_slv == 0) ? ctx->slavecount : target_slv;
-                                    if (req_rpm >= 0 && req_rpm != current_rpm) {
-                                        current_rpm = std::min(req_rpm, 3000);
-                                        current_speed = (current_rpm > 0) ? (uint32_t)((uint64_t)current_rpm * 131072 / 60) : 0;
-                                        if (current_rpm > 0 && current_speed < 2184) current_speed = 2184;
-                                        printf("[CMD] SET_RPM=%d (speed=%u)\n", current_rpm, current_speed);
-                                    }
-                                    if (current_rpm == 0) {
-                                        printf("[CMD] STEP diabaikan karena RPM = 0 (motor diam)\n");
-                                        fflush(stdout);
-                                        continue;
-                                    }
-                                    for (int s_idx = slv_start; s_idx <= slv_end; ++s_idx) {
-                                        if (s_idx >= 1 && s_idx <= ctx->slavecount) {
-                                            int32_t cur = get32(ctx->slavelist[s_idx].inputs + tx.position);
-                                            uint16_t sw = get16(ctx->slavelist[s_idx].inputs + tx.status);
-                                            states[s_idx].jog_dir = 0;
-                                            states[s_idx].target_pos = cur + delta;
-                                            states[s_idx].state_start_ns = now;
-                                            if (sw & 0x1000) {
-                                                states[s_idx].control_word = 0x000F;
-                                                states[s_idx].state = MotionState::WAIT_CLEAR_ACK;
-                                            } else {
-                                                states[s_idx].control_word = 0x003F;
-                                                states[s_idx].state = MotionState::SEND_NEW_SETPOINT;
-                                            }
-                                            printf("[CMD] STEP slave=%d delta=%d target=%d\n",
-                                                   s_idx, delta, states[s_idx].target_pos);
-                                        }
-                                    }
-                                    fflush(stdout);
-                                }
-                            } else if (strcmp(verb, "SET_RPM") == 0) {
-                                int req_rpm = 25;
-                                if (sscanf(line.c_str(), "SET_RPM %d", &req_rpm) == 1 && req_rpm >= 0) {
-                                    current_rpm = std::min(req_rpm, 3000);
-                                    current_speed = (current_rpm > 0) ? (uint32_t)((uint64_t)current_rpm * 131072 / 60) : 0;
-                                    if (current_rpm > 0 && current_speed < 2184) current_speed = 2184;
-                                    printf("[CMD] SET_RPM=%d (speed=%u)\n", current_rpm, current_speed);
-                                    fflush(stdout);
-                                }
-                            } else if (strcmp(verb, "FAULT_RESET") == 0) {
-                                printf("[CMD] Fault reset pada semua slave...\n");
-                                for (int s_idx = 1; s_idx <= ctx->slavecount; ++s_idx) {
-                                    states[s_idx].control_word = 0x0080;
-                                    states[s_idx].state = MotionState::IDLE;
-                                    states[s_idx].jog_dir = 0;
-                                    states[s_idx].state_start_ns = now;
-                                }
-                                fflush(stdout);
-                            } else if (strcmp(verb, "QUIT") == 0) {
-                                printf("[CMD] QUIT diterima.\n");
-                                fflush(stdout);
-                                break;
-                            }
-                        }
+                char input[4096];
+                bool stdin_eof = false;
+                while (buffer.size() <= 65536) {
+                    const ssize_t n = read(STDIN_FILENO, input, sizeof(input));
+                    if (n > 0) {
+                        buffer.append(input, size_t(n));
+                        continue;
                     }
+                    if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+                        stdin_eof = true;
+                    }
+                    break;
                 }
-
-                // 2. Pembaruan State Machine CiA402 per slave
-                for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                    uint16_t sw = get16(ctx->slavelist[slv].inputs + tx.status);
-                    int32_t act_pos = get32(ctx->slavelist[slv].inputs + tx.position);
-
-                    // Deteksi fault pada driver
-                    if (sw & 0x0008) {
-                        if (states[slv].state != MotionState::IDLE) {
-                            printf("[FAULT] Slave %d FAULT! SW=%04X\n", slv, sw);
-                            fflush(stdout);
-                            states[slv].state = MotionState::IDLE;
-                            states[slv].control_word = 0x0000;
-                            states[slv].jog_dir = 0;
+                if (stdin_eof) break;
+                if (buffer.size() > 65536) { printf("START_ERROR: command buffer exceeded limit.\n"); break; }
+                size_t newline;
+                while ((newline = buffer.find('\n')) != std::string::npos) {
+                    const std::string line = buffer.substr(0, newline);
+                    buffer.erase(0, newline + 1);
+                    std::istringstream command(line);
+                    std::string verb;
+                    command >> verb;
+                    if (verb == "START_TARGETS") {
+                        StartRequest request;
+                        const bool parsed = parse_start_request(line, ctx->slavecount, request);
+                        const bool reset_busy = fault_reset_worker.busy();
+                        const bool prime_busy = pending_start_prime || pending_path_prime || pending_free_drive_prime || brake_prime_worker.busy();
+                        if (controller.state == StartController::State::Standby && (weld_worker.active() || weld_worker.desired())) {
+                            weld_worker.request(false);
                         }
-                        continue;
-                    }
-
-                    // Selesaikan pulse fault reset jika sudah lewat 200 ms
-                    if (states[slv].control_word == 0x0080) {
-                        if (now - states[slv].state_start_ns > 200000000LL) {
-                            states[slv].control_word = 0x000F;
-                            states[slv].target_pos = act_pos;
-                            states[slv].state = MotionState::IDLE;
+                        if (!parsed || reset_busy || prime_busy) {
+                            const char *why = !parsed ? "invalid_command"
+                                : (reset_busy ? "fault_reset_busy" : "brake_prime_busy");
+                            printf("START_REJECTED: request=%u reason=%s\n", request.id, why);
+                            print_drive_diagnostics();
+                        } else if (brake_primed || controller.state == StartController::State::Active || controller.state == StartController::State::FreeDrive) {
+                            if (!controller.start(request, now, frames, wkc_ok)) {
+                                printf("START_REJECTED: request=%u reason=%s\n", request.id, controller.reason.c_str());
+                                print_drive_diagnostics();
+                            }
+                        } else if (!controller.validate_start(request, frames, wkc_ok)) {
+                            printf("START_REJECTED: request=%u reason=%s\n", request.id, controller.reason.c_str());
+                            print_drive_diagnostics();
+                        } else {
+                            pending_start_prime = true;
+                            pending_start_req = request;
+                            brake_prime_worker.request();
                         }
-                        continue;
-                    }
-
-                    switch (states[slv].state) {
-                    case MotionState::IDLE:
-                        states[slv].control_word = 0x000F;
-                        states[slv].target_pos = act_pos;
-                        break;
-
-                    case MotionState::WAIT_CLEAR_ACK:
-                        states[slv].control_word = 0x000F;
-                        if ((sw & 0x1000) == 0) {
-                            // Ack telah nol! Picu setpoint sekarang
-                            states[slv].control_word = 0x003F;
-                            states[slv].state = MotionState::SEND_NEW_SETPOINT;
-                            states[slv].state_start_ns = now;
-                        } else if (now - states[slv].state_start_ns > 500000000LL) {
-                            printf("[WARN] Slave %d timeout tunggu ack nol (SW=%04X)\n", slv, sw);
-                            fflush(stdout);
-                            states[slv].state = MotionState::IDLE;
-                            states[slv].jog_dir = 0;
+                    } else if (verb == "START_PATH") {
+                        PathRequest request;
+                        const bool parsed = parse_path_request(line, ctx->slavecount, request);
+                        const bool reset_busy = fault_reset_worker.busy();
+                        const bool prime_busy = pending_start_prime || pending_path_prime || pending_free_drive_prime || brake_prime_worker.busy();
+                        if (controller.state == StartController::State::Standby && (weld_worker.active() || weld_worker.desired())) {
+                            weld_worker.request(false);
                         }
-                        break;
-
-                    case MotionState::SEND_NEW_SETPOINT:
-                        states[slv].control_word = 0x003F;
-                        if (sw & 0x1000) {
-                            // Driver telah konfirmasi setpoint! Ubah ke 0x002F (Bit 4=0, Bit 5=1)
-                            states[slv].control_word = 0x002F;
-                            states[slv].state = MotionState::MOVING;
-                            states[slv].state_start_ns = now;
-                        } else if (now - states[slv].state_start_ns > 1000000000LL) {
-                            printf("[WARN] Slave %d timeout tunggu konfirmasi setpoint (SW=%04X)\n", slv, sw);
-                            fflush(stdout);
-                            states[slv].control_word = 0x000F;
-                            states[slv].state = MotionState::IDLE;
-                            states[slv].jog_dir = 0;
+                        if (!parsed || reset_busy || prime_busy) {
+                            const char *why = !parsed ? "invalid_command"
+                                : (reset_busy ? "fault_reset_busy" : "brake_prime_busy");
+                            printf("START_REJECTED: request=%u reason=%s\n", request.id, why);
+                            print_drive_diagnostics();
+                        } else if (brake_primed || controller.state == StartController::State::Active || controller.state == StartController::State::FreeDrive) {
+                            if (!controller.start_path(request, now, frames, wkc_ok)) {
+                                printf("START_REJECTED: request=%u reason=%s\n", request.id, controller.reason.c_str());
+                                print_drive_diagnostics();
+                            }
+                        } else if (!controller.validate_path(request, frames, wkc_ok)) {
+                            printf("START_REJECTED: request=%u reason=%s\n", request.id, controller.reason.c_str());
+                            print_drive_diagnostics();
+                        } else {
+                            pending_path_prime = true;
+                            pending_path_req = std::move(request);
+                            brake_prime_worker.request();
                         }
-                        break;
-
-                    case MotionState::MOVING:
-                        states[slv].control_word = 0x002F;
-                        if (states[slv].jog_dir != 0) {
-                            // Hold-to-Jog berkelanjutan: perpanjang target saat mendekati target
-                            int64_t remaining = (int64_t)(states[slv].target_pos - act_pos) * states[slv].jog_dir;
-                            int32_t jog_chunk = std::max(int32_t(current_speed * 3), 1310720);
-                            if (remaining < (jog_chunk / 2)) {
-                                states[slv].target_pos += states[slv].jog_dir * jog_chunk;
-                                states[slv].control_word = 0x003F;
-                                states[slv].state = MotionState::SEND_NEW_SETPOINT;
-                                states[slv].state_start_ns = now;
+                    } else if (verb == "STOP" || verb == "HALT") {
+                        // HALT also cancels an in-flight multi-axis start atomically and turns off welding relay.
+                        pending_start_prime = false;
+                        pending_path_prime = false;
+                        pending_free_drive_prime = false;
+                        if (weld_worker.active() || weld_worker.desired()) weld_worker.request(false);
+                        controller.stop(now, frames);
+                        printf("STOP_ACK: state=%s busy=%d request=%u reason=cancelled\n",
+                               controller.state_name(), controller.busy(), controller.request_id);
+                    } else if (verb == "FREE_DRIVE") {
+                        int enable = 0;
+                        if (weld_worker.active() || weld_worker.desired()) weld_worker.request(false);
+                        const bool parsed = bool(command >> enable) && (enable == 0 || enable == 1);
+                        if (!parsed) {
+                            printf("START_REJECTED: request=%u reason=invalid_free_drive\n", controller.request_id);
+                            print_drive_diagnostics();
+                        } else if (enable == 0) {
+                            pending_free_drive_prime = false;
+                            if (!controller.set_free_drive(false, now, frames, wkc_ok)) {
+                                printf("START_REJECTED: request=%u reason=%s\n", controller.request_id,
+                                       controller.reason.empty() ? "invalid_free_drive" : controller.reason.c_str());
+                                print_drive_diagnostics();
                             }
                         } else {
-                            // Step move diskrit
-                            int32_t diff = std::abs(act_pos - states[slv].target_pos);
-                            if ((sw & 0x0400) || diff < 256) {
-                                states[slv].control_word = 0x000F;
-                                states[slv].state = MotionState::IDLE;
+                            const bool reset_busy = fault_reset_worker.busy();
+                            const bool prime_busy = pending_start_prime || pending_path_prime || pending_free_drive_prime || brake_prime_worker.busy();
+                            if (reset_busy || prime_busy) {
+                                printf("START_REJECTED: request=%u reason=%s\n", controller.request_id,
+                                       reset_busy ? "fault_reset_busy" : "brake_prime_busy");
+                                print_drive_diagnostics();
+                            } else if (brake_primed || controller.state == StartController::State::Active || controller.state == StartController::State::FreeDrive) {
+                                if (!controller.set_free_drive(true, now, frames, wkc_ok)) {
+                                    printf("START_REJECTED: request=%u reason=%s\n", controller.request_id,
+                                           controller.reason.empty() ? "invalid_free_drive" : controller.reason.c_str());
+                                    print_drive_diagnostics();
+                                }
+                            } else if (!controller.validate_free_drive(frames, wkc_ok)) {
+                                printf("START_REJECTED: request=%u reason=%s\n", controller.request_id, controller.reason.c_str());
+                                print_drive_diagnostics();
+                            } else {
+                                pending_free_drive_prime = true;
+                                brake_prime_worker.request();
                             }
                         }
-                        break;
-
-                    case MotionState::HALTING:
-                        states[slv].control_word = 0x010F; // HALT bit = 1
-                        if (now - states[slv].state_start_ns > 150000000LL) {
-                            states[slv].target_pos = act_pos;
-                            states[slv].control_word = 0x000F;
-                            states[slv].state = MotionState::IDLE;
-                            states[slv].jog_dir = 0;
+                    } else if (verb == "WELD") {
+                        int enable = 0;
+                        const bool weld_allowed_state =
+                            controller.state == StartController::State::Active
+                            || controller.state == StartController::State::Standby;
+                        const bool transition_busy = pending_start_prime || pending_path_prime || pending_free_drive_prime
+                                                     || fault_reset_worker.busy() || brake_prime_worker.busy();
+                        if (!(command >> enable) || (enable != 0 && enable != 1)) {
+                            printf("WELD_ERROR: invalid command\n");
+                        } else if (ctx->slavecount < weld_slave_id) {
+                            printf("WELD_ERROR: slave %d (J6) not connected; welding relay requires J6\n", weld_slave_id);
+                        } else if (enable == 1 && (!weld_allowed_state || transition_busy)) {
+                            printf("WELD_ERROR: servo must be settled STANDBY or ACTIVE to enable welding relay\n");
+                        } else {
+                            weld_worker.request(enable == 1);
                         }
+                    } else if (verb == "BLEND_TARGETS") {
+                        int blend_rpm = controller.rpm;
+                        std::vector<int32_t> blend_pos;
+                        if (!parse_blend_request(line, ctx->slavecount, blend_rpm, blend_pos)
+                            || !controller.blend_targets(blend_pos, blend_rpm, now, frames, wkc_ok)) {
+                            printf("START_ERROR: BLEND_TARGETS rejected (%s).\n",
+                                   controller.reason.empty() ? "invalid_command" : controller.reason.c_str());
+                        }
+                    } else if (verb == "STEP") {
+                        int sid = 0, speed = controller.rpm;
+                        int64_t delta = 0;
+                        if (!(command >> sid >> delta >> speed) || sid < 1 || sid > ctx->slavecount
+                            || !controller.step(sid - 1, delta, speed, now, frames, wkc_ok)) {
+                            printf("START_ERROR: STEP rejected; start and enable first.\n");
+                        }
+                    } else if (verb == "SET_RPM") {
+                        int speed = 0;
+                        if (command >> speed && speed >= 1 && speed <= max_motor_rpm) {
+                            controller.rpm = speed;
+                        }
+                    } else if (verb == "FAULT_RESET") {
+                        if (!controller.settled_disabled() || pending_start_prime || pending_path_prime || pending_free_drive_prime) {
+                            printf("START_ERROR: fault reset rejected while active.\n");
+                        } else if (fault_reset_worker.busy() || brake_prime_worker.busy()) {
+                            printf("START_ERROR: fault reset already in progress.\n");
+                        } else {
+                            FaultResetRequest req;
+                            for (const auto &f : frames) {
+                                req.slave_errors.push_back(f.error);
+                                req.slave_statuses.push_back(f.status);
+                            }
+                            fault_reset_worker.request(std::move(req));
+                            printf("FAULT_RESET_SDO: started=1\n");
+                        }
+                    } else if (verb == "QUIT") {
+                        quit = true;
+                        pending_start_prime = false;
+                        pending_path_prime = false;
+                        pending_free_drive_prime = false;
+                        controller.stop(now, frames, true);
                         break;
+                    } else if (!verb.empty()) {
+                        printf("START_ERROR: unsupported command %s\n", verb.c_str());
                     }
                 }
-
-                // 3. Tulis output PDO
-                for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                    auto &s = ctx->slavelist[slv];
-                    uint16_t cw = htoes(states[slv].control_word);
-                    int32_t tp = htoel(states[slv].target_pos);
-                    memcpy(s.outputs + rx.control, &cw, 2);
-                    memcpy(s.outputs + rx.target, &tp, 4);
-                    if (rx.max_speed >= 0) {
-                        uint32_t spd_le = htoel(current_speed);
-                        memcpy(s.outputs + rx.max_speed, &spd_le, 4);
-                    }
+                if (quit) break;
+                const int wkc = cycle(now);
+                if (!wkc_ok) { if (++bad_frames > 12) break; } else bad_frames = 0;
+                if (controller.settled_disabled() && !pending_start_prime && !pending_path_prime && !pending_free_drive_prime && !brake_prime_worker.busy()) {
+                    brake_primed = false;
                 }
-
-                // 4. Kirim dan Terima data PDO EtherCAT
-                ecx_send_processdata(ctx);
-                const int wkc = ecx_receive_processdata(ctx, EC_TIMEOUTRET);
-                if (wkc != expected) {
-                    wkc_fail_count++;
-                    if (wkc_fail_count > 12) {
-                        printf("GAGAL: WKC=%d expected=%d selama 12 siklus berturut-turut.\n", wkc, expected);
-                        break;
-                    }
-                } else {
-                    wkc_fail_count = 0;
+                const bool weld_state_allowed =
+                    controller.state == StartController::State::Active
+                    || controller.state == StartController::State::Standby
+                    || (controller.state == StartController::State::BrakeWait && controller.rearm_from_active);
+                if ((weld_worker.active() || weld_worker.desired()) && (!wkc_ok || !weld_state_allowed)) {
+                    weld_worker.request(false);
                 }
-
-                // 5. Siarkan telemetri 20 Hz (50 ms)
+                drain_weld_events();
+                drain_fault_reset_events(now);
+                drain_brake_prime_events(now);
+                std::string state = std::string(controller.state_name()) + ":" + (controller.busy() ? "1" : "0")
+                                    + ":" + std::to_string(controller.request_id) + ":" + controller.reason;
+                if (state != last_state) {
+                    printf("MOTION_STATE: state=%s busy=%d request=%u reason=%s\n", controller.state_name(),
+                           controller.busy(), controller.request_id, controller.reason.empty() ? "none" : controller.reason.c_str());
+                    print_drive_diagnostics();
+                    last_state = state;
+                }
                 if (now >= next_stream) {
                     next_stream = now + 50000000LL;
-                    int32_t p1 = get32(ctx->slavelist[1].inputs + tx.position);
-                    int32_t p2 = ctx->slavecount > 1 ? get32(ctx->slavelist[2].inputs + tx.position) : 0;
-                    int32_t p3 = ctx->slavecount > 2 ? get32(ctx->slavelist[3].inputs + tx.position) : 0;
-                    uint16_t s1 = get16(ctx->slavelist[1].inputs + tx.status);
-                    uint16_t s2 = ctx->slavecount > 1 ? get16(ctx->slavelist[2].inputs + tx.status) : 0;
-                    uint16_t s3 = ctx->slavecount > 2 ? get16(ctx->slavelist[3].inputs + tx.status) : 0;
-                    int16_t t1 = get16(ctx->slavelist[1].inputs + 6);
-                    int16_t t2 = ctx->slavecount > 1 ? get16(ctx->slavelist[2].inputs + 6) : 0;
-                    int16_t t3 = ctx->slavecount > 2 ? get16(ctx->slavelist[3].inputs + 6) : 0;
-                    printf("TELEMETRY: pos1=%d sw1=%04X torq1=%d pos2=%d sw2=%04X torq2=%d pos3=%d sw3=%04X torq3=%d wkc=%d\n",
-                           p1, s1, t1, p2, s2, t2, p3, s3, t3, expected);
-                    fflush(stdout);
+                    printf("TELEMETRY: ");
+                    PdoTorqueSample torques[6]{};
+                    for (int axis = 0; axis < 6; ++axis) {
+                        const auto f = axis < int(frames.size()) ? frames[axis] : DriveFeedback{};
+                        if (axis < ctx->slavecount) {
+                            const auto &slave = ctx->slavelist[axis + 1];
+                            torques[axis] = read_pdo_torque(slave.inputs, slave.Ibytes, tx.torque, wkc == expected);
+                        }
+                        printf("pos%d=%d sw%d=%04X torq%d=%d ", axis + 1, f.position, axis + 1, f.status, axis + 1, torques[axis].value);
+                    }
+                    printf("wkc=%d expected_wkc=%d motion_state=%s motion_busy=%d request_id=%u",
+                           wkc, expected, controller.state_name(), controller.busy(), controller.request_id);
+                    for (int axis = 0; axis < 6; ++axis)
+                        printf(" torque_valid%d=%d", axis + 1, torques[axis].valid);
+                    for (int axis = 0; axis < 6; ++axis) {
+                        const auto f = axis < int(frames.size()) ? frames[axis] : DriveFeedback{};
+                        printf(" err%d=%04X", axis + 1, f.error);
+                    }
+                    printf("\n");
                 }
+                fflush(stdout);
             }
-
             fcntl(STDIN_FILENO, F_SETFL, stdin_flags);
-
-            // Shutdown: Quick stop then disable
-            printf("Menghentikan servo...\n");
-            for (int step = 0; step < 80; ++step) {
-                clock.wait(ctx->DCtime, running);
-                for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                    uint16_t cw = htoes(0x0002);
-                    memcpy(ctx->slavelist[slv].outputs + rx.control, &cw, 2);
-                }
-                ecx_send_processdata(ctx);
-                ecx_receive_processdata(ctx, EC_TIMEOUTRET);
-            }
-            for (int step = 0; step < 40; ++step) {
-                clock.wait(ctx->DCtime, running);
-                for (int slv = 1; slv <= ctx->slavecount; ++slv) {
-                    uint16_t cw = 0;
-                    memcpy(ctx->slavelist[slv].outputs + rx.control, &cw, 2);
-                }
-                ecx_send_processdata(ctx);
-                ecx_receive_processdata(ctx, EC_TIMEOUTRET);
-            }
-            return true;
+            pending_start_prime = false;
+            pending_path_prime = false;
+            pending_free_drive_prime = false;
+            if (weld_worker.active() || weld_worker.desired()) weld_worker.request(false);
+            controller.stop(now_ns(), frames, true);
+            // Keep timing and PDO exchange alive during brake engagement & DO1 shutdown, even after SIGTERM.
+            const volatile sig_atomic_t finishing = 1;
+            const int64_t cleanup_deadline = now_ns() + 2500000000LL;
+            do {
+                if (!clock.wait(ctx->DCtime, &finishing)) break;
+                const int64_t t_now = now_ns();
+                cycle(t_now);
+                drain_weld_events();
+                drain_fault_reset_events(t_now);
+                drain_brake_prime_events(t_now);
+            } while ((!controller.settled_disabled() || weld_worker.busy() || fault_reset_worker.busy() || brake_prime_worker.busy())
+                     && now_ns() < cleanup_deadline);
+            weld_worker.stop();
+            fault_reset_worker.stop();
+            brake_prime_worker.stop();
+            drain_weld_events();
+            drain_fault_reset_events(now_ns());
+            drain_brake_prime_events(now_ns());
+            printf("MOTION_STATE: state=%s busy=%d request=%u reason=disconnected\n",
+                   controller.state_name(), controller.busy(), controller.request_id);
+            print_drive_diagnostics();
+            fflush(stdout);
+            return controller.settled_disabled();
         }
         if (monitor_mode) {
             printf("Mode Monitor Aktif: Menyiarkan posisi encoder 1 & 2 secara real-time (20 Hz)...\n");
@@ -1070,17 +1370,24 @@ static int run_bus(const char *ifname, const volatile sig_atomic_t *running, boo
                 }
                 if (now_ns() >= next_stream) {
                     next_stream = now_ns() + 50000000LL; // 20 Hz (50 ms)
-                    int32_t p1 = get32(ctx->slavelist[1].inputs + tx.position);
-                    int32_t p2 = ctx->slavecount > 1 ? get32(ctx->slavelist[2].inputs + tx.position) : 0;
-                    int32_t p3 = ctx->slavecount > 2 ? get32(ctx->slavelist[3].inputs + tx.position) : 0;
-                    uint16_t s1 = get16(ctx->slavelist[1].inputs + tx.status);
-                    uint16_t s2 = ctx->slavecount > 1 ? get16(ctx->slavelist[2].inputs + tx.status) : 0;
-                    uint16_t s3 = ctx->slavecount > 2 ? get16(ctx->slavelist[3].inputs + tx.status) : 0;
-                    int16_t t1 = get16(ctx->slavelist[1].inputs + 6);
-                    int16_t t2 = ctx->slavecount > 1 ? get16(ctx->slavelist[2].inputs + 6) : 0;
-                    int16_t t3 = ctx->slavecount > 2 ? get16(ctx->slavelist[3].inputs + 6) : 0;
-                    printf("TELEMETRY: pos1=%d sw1=%04X torq1=%d pos2=%d sw2=%04X torq2=%d pos3=%d sw3=%04X torq3=%d wkc=%d\n",
-                           p1, s1, t1, p2, s2, t2, p3, s3, t3, expected);
+                    printf("TELEMETRY: ");
+                    PdoTorqueSample torques[4]{};
+                    for (int axis = 0; axis < 4; ++axis) {
+                        int32_t position = 0;
+                        uint16_t status_word = 0;
+                        if (axis < ctx->slavecount) {
+                            const auto &slave = ctx->slavelist[axis + 1];
+                            position = get32(slave.inputs + tx.position);
+                            status_word = get16(slave.inputs + tx.status);
+                            torques[axis] = read_pdo_torque(slave.inputs, slave.Ibytes, tx.torque, wkc == expected);
+                        }
+                        printf("pos%d=%d sw%d=%04X torq%d=%d ", axis + 1, position,
+                               axis + 1, status_word, axis + 1, torques[axis].value);
+                    }
+                    printf("wkc=%d expected_wkc=%d", wkc, expected);
+                    for (int axis = 0; axis < 4; ++axis)
+                        printf(" torque_valid%d=%d", axis + 1, torques[axis].valid);
+                    printf("\n");
                     fflush(stdout);
                 }
             }
@@ -1124,7 +1431,7 @@ static int run_bus(const char *ifname, const volatile sig_atomic_t *running, boo
     bool cleaned = true;
     if (ctx->slavecount > 0) {
         if (dc_active) {
-            const bool preop = state(ctx, EC_STATE_PRE_OP);
+            const bool preop = state(ctx, EC_STATE_PRE_OP, true);
             cleaned = preop;
             for (int slv = 1; slv <= ctx->slavecount; ++slv)
                 ecx_dcsync0(ctx, slv, FALSE, 0, 0);
@@ -1133,12 +1440,12 @@ static int run_bus(const char *ifname, const volatile sig_atomic_t *running, boo
             printf("SYNC0 belum diaktifkan.\n");
         }
         if (motion && motion->changed()) {
-            if (!dc_active) cleaned = state(ctx, EC_STATE_PRE_OP) && cleaned;
+            if (!dc_active) cleaned = state(ctx, EC_STATE_PRE_OP, true) && cleaned;
             if (cleaned && stop_ok) cleaned = motion->restore(ctx) && cleaned;
             else { printf("Parameter belum dipulihkan: stop/PRE-OP belum terkonfirmasi.\n"); cleaned = false; }
         }
         printf("Assignment PDO tidak diubah oleh uji ini.\n");
-        if (!state(ctx, EC_STATE_INIT)) cleaned = false;
+        if (!state(ctx, EC_STATE_INIT, true)) cleaned = false;
     }
     ecx_close(ctx);
     if (motion) printf("Selesai uji putar; tanpa fault reset/re-enable. Hasil=%s\n", ok && cleaned ? "LULUS" : "BELUM LULUS");
@@ -1174,5 +1481,62 @@ int dance_trial(const char *ifname, const volatile sig_atomic_t *running)
 int control_interactive(const char *ifname, const volatile sig_atomic_t *running, int initial_rpm)
 {
     return run_bus(ifname, running, true, nullptr, false, true, initial_rpm);
+}
+
+int provision_brake_eeprom(const char *ifname, const volatile sig_atomic_t *running)
+{
+    printf("Mode Provisioning EEPROM Rem DO2: menyimpan P04.04=9 (BK) dan P04.05=1 di PRE-OP (tanpa P02.01).\n");
+    auto storage = std::make_unique<ecx_contextt>();
+    auto *ctx = storage.get();
+    if (!ecx_init(ctx, ifname)) {
+        printf("Gagal membuka '%s'; periksa antarmuka dan hak raw socket.\n", ifname);
+        return 1;
+    }
+    bool all_ok = false;
+    int saved_slaves = 0;
+    if (ecx_config_init(ctx) <= 0) {
+        printf("Tidak ada slave ditemukan.\n");
+    } else if (ctx->slavecount < 1 || ctx->slavecount > 6) {
+        printf("Mendukung 1 hingga 6 drive (766/402); terdeteksi=%d.\n", ctx->slavecount);
+    } else {
+        bool hw_ok = true;
+        for (int i = 1; i <= ctx->slavecount; ++i) {
+            if (ctx->slavelist[i].eep_man != 0x766 || ctx->slavelist[i].eep_id != 0x402) {
+                printf("Slave %d bukan Lichuan LC10E (766/402).\n", i);
+                hw_ok = false;
+                break;
+            }
+        }
+        if (hw_ok && state(ctx, EC_STATE_PRE_OP)) {
+            all_ok = true;
+            for (int slv = 1; slv <= ctx->slavecount; ++slv) {
+                if (running && !*running) { all_ok = false; break; }
+                const auto read16 = [&](uint16_t idx, uint8_t sub, uint16_t &val) {
+                    uint16_t wire = 0;
+                    if (!read_sdo(ctx, slv, idx, sub, wire)) return false;
+                    val = etohs(wire);
+                    return true;
+                };
+                const auto write16 = [&](uint16_t idx, uint8_t sub, uint16_t val) {
+                    uint16_t wire = htoes(val);
+                    return ecx_SDOwrite(ctx, slv, idx, sub, FALSE, sizeof(wire), &wire, EC_TIMEOUTRXM) > 0;
+                };
+                const auto pause_ms = [](int ms) {
+                    if (ms > 0) osal_usleep(uint32_t(ms) * 1000u);
+                };
+                if (save_brake_config_eeprom(read16, write16, pause_ms)) {
+                    ++saved_slaves;
+                    printf("EEPROM_BRAKE_SAVED: slave=%d do2_function=9 do2_logic=1 p02_01_untouched=1\n", slv);
+                } else {
+                    all_ok = false;
+                    printf("EEPROM_BRAKE_ERROR: slave=%d gagal simpan P04.04=9 P04.05=1 ke EEPROM.\n", slv);
+                }
+            }
+        }
+    }
+    printf("EEPROM_BRAKE_DONE: ok=%d slaves=%d saved=%d\n", all_ok ? 1 : 0, ctx->slavecount, saved_slaves);
+    if (ctx->slavecount > 0) state(ctx, EC_STATE_INIT, true);
+    ecx_close(ctx);
+    return all_ok ? 0 : 1;
 }
 

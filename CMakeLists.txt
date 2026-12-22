@@ -32,3 +32,14 @@ target_link_libraries(diagnostic soem pthread rt)
 
 # Offline dual-axis direction/fault behavior test; no SOEM, NIC, or hardware access.
 add_executable(dual_rotate_test tests/dual_rotate_test.cpp)
+add_executable(brake_output_test tests/brake_output_test.cpp)
+target_include_directories(brake_output_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(brake_output_test pthread)
+
+add_executable(start_controller_test tests/start_controller_test.cpp)
+target_include_directories(start_controller_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+add_executable(profile_sdo_test tests/profile_sdo_test.cpp)
+target_include_directories(profile_sdo_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_executable(pdo_torque_test tests/pdo_torque_test.cpp)
+target_include_directories(pdo_torque_test PRIVATE ${CMAKE_SOURCE_DIR}/src)

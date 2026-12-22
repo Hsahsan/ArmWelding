@@ -145,7 +145,7 @@ int ecx_config_map_group(ecx_contextt *ctx, void *map, uint8) {
 }
 boolean ecx_configdc(ecx_contextt *) { return scenario != BadDc; }
 void ecx_dcsync0(ecx_contextt *, uint16, boolean act, uint32 cycle, int32) {
-    assert(!act || cycle == 1000000); dc_on = act;
+    assert(!act || cycle == 4000000 || cycle == 1000000); dc_on = act;
 }
 int ecx_FPRD(ecx_portt *, uint16, uint16 ado, uint16 size, void *p, int) {
     if (ado == 0x0810 || ado == 0x0818) {
@@ -161,7 +161,7 @@ int ecx_FPRD(ecx_portt *, uint16, uint16 ado, uint16 size, void *p, int) {
         memcpy(p, &value, 2);
     }
     else if (ado == ECT_REG_DCSYNCACT) { assert(size == 1); *static_cast<uint8 *>(p) = 3; }
-    else { assert(ado == ECT_REG_DCCYCLE0 && size == 4); uint32 x = htoel(1000000); memcpy(p, &x, 4); }
+    else { assert(ado == ECT_REG_DCCYCLE0 && size == 4); uint32 x = htoel(4000000); memcpy(p, &x, 4); }
     return 1;
 }
 int __real_ecx_readPDOmap(ecx_contextt *, uint16, uint32 *, uint32 *) { assert(false); return 0; }

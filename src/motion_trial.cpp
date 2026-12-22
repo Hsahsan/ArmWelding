@@ -351,16 +351,19 @@ bool MotionTrial::run(ecx_contextt *c, const volatile sig_atomic_t *running, int
 
         if (now_ns() >= next_report) {
             const int expected_wkc = c->grouplist[0].outputsWKC * 2 + c->grouplist[0].inputsWKC;
-            int16_t t1 = 0, t2 = 0, t3 = 0;
+            int16_t t1 = 0, t2 = 0, t3 = 0, t4 = 0;
             memcpy(&t1, c->slavelist[1].inputs + 6, 2);
             if (c->slavecount > 1) memcpy(&t2, c->slavelist[2].inputs + 6, 2);
             if (c->slavecount > 2) memcpy(&t3, c->slavelist[3].inputs + 6, 2);
-            printf("TELEMETRY: pos1=%d sw1=%04X torq1=%d pos2=%d sw2=%04X torq2=%d pos3=%d sw3=%04X torq3=%d wkc=%d\n",
+            if (c->slavecount > 3) memcpy(&t4, c->slavelist[4].inputs + 6, 2);
+            printf("TELEMETRY: pos1=%d sw1=%04X torq1=%d pos2=%d sw2=%04X torq2=%d pos3=%d sw3=%04X torq3=%d pos4=%d sw4=%04X torq4=%d wkc=%d\n",
                    position(c, 1), sw(c, 1), (int)etohs(t1),
                    c->slavecount > 1 ? position(c, 2) : 0,
                    c->slavecount > 1 ? sw(c, 2) : 0, (int)etohs(t2),
                    c->slavecount > 2 ? position(c, 3) : 0,
                    c->slavecount > 2 ? sw(c, 3) : 0, (int)etohs(t3),
+                   c->slavecount > 3 ? position(c, 4) : 0,
+                   c->slavecount > 3 ? sw(c, 4) : 0, (int)etohs(t4),
                    expected_wkc);
             if (now_ns() >= next_terminal_log) {
                 printf("PP S1: pos=%d tgt=%d SW=%04X", position(c,1), goals[1], sw(c,1));
@@ -616,14 +619,16 @@ bool MotionTrial::run_custom(ecx_contextt *c, const volatile sig_atomic_t *runni
 
         if (now_ns() >= next_report) {
             const int ewkc = c->grouplist[0].outputsWKC * 2 + c->grouplist[0].inputsWKC;
-            int16_t t1 = 0, t2 = 0, t3 = 0;
+            int16_t t1 = 0, t2 = 0, t3 = 0, t4 = 0;
             memcpy(&t1, c->slavelist[1].inputs + 6, 2);
             if (n > 1) memcpy(&t2, c->slavelist[2].inputs + 6, 2);
             if (n > 2) memcpy(&t3, c->slavelist[3].inputs + 6, 2);
-            printf("TELEMETRY: pos1=%d sw1=%04X torq1=%d pos2=%d sw2=%04X torq2=%d pos3=%d sw3=%04X torq3=%d wkc=%d\n",
+            if (n > 3) memcpy(&t4, c->slavelist[4].inputs + 6, 2);
+            printf("TELEMETRY: pos1=%d sw1=%04X torq1=%d pos2=%d sw2=%04X torq2=%d pos3=%d sw3=%04X torq3=%d pos4=%d sw4=%04X torq4=%d wkc=%d\n",
                    position(c,1), sw(c,1), (int)etohs(t1),
                    n > 1 ? position(c,2) : 0, n > 1 ? sw(c,2) : 0, (int)etohs(t2),
-                   n > 2 ? position(c,3) : 0, n > 2 ? sw(c,3) : 0, (int)etohs(t3), ewkc);
+                   n > 2 ? position(c,3) : 0, n > 2 ? sw(c,3) : 0, (int)etohs(t3),
+                   n > 3 ? position(c,4) : 0, n > 3 ? sw(c,4) : 0, (int)etohs(t4), ewkc);
             fflush(stdout);
             next_report = now_ns() + 50000000LL;
         }

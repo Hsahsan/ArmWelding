@@ -1,0 +1,21 @@
+# Joint configuration for joint_state_publisher_gui
+
+joint_state_publisher:
+  ros__parameters:
+    # Joint names and default positions
+    zeros:
+      Revolute_13: 0.0
+      Revolute_14: 0.0
+      Revolute_2: 0.0
+      Revolute_4: 0.0
+      Revolute_5: 0.0
+      Revolute_6: 0.0
+
+    # Joints to publish
+    source_list:
+      - Revolute_13
+      - Revolute_14
+      - Revolute_2
+      - Revolute_4
+      - Revolute_5
+      - Revolute_6

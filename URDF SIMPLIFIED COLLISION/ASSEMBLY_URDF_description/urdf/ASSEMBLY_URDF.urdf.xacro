@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="ASSEMBLY_URDF">
+
+  <!-- Materials (shared across all assemblies) -->
+  <material name="Steel_AISI_5210_517_H">
+    <color rgba="0.627 0.627 0.627 1.0"/>
+  </material>
+  <material name="Aluminum_5052">
+    <color rgba="0.961 0.961 0.965 1.0"/>
+  </material>
+  <material name="Steel">
+    <color rgba="0.627 0.627 0.627 1.0"/>
+  </material>
+
+  <!-- Assembly includes -->
+  <xacro:include filename="$(find ASSEMBLY_URDF_description)/urdf/assemblies/ASSEMBLY_URDF.urdf.xacro"/>
+
+  <!-- Instantiate assemblies -->
+  <xacro:ASSEMBLY_URDF prefix=""/>
+
+</robot>

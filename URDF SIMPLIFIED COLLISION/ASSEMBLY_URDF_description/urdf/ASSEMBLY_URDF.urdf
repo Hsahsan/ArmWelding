@@ -1,0 +1,281 @@
+<?xml version="1.0"?>
+<robot name="ASSEMBLY_URDF">
+
+  <!-- Materials -->
+  <material name="Steel_AISI_5210_517_H">
+    <color rgba="0.627 0.627 0.627 1.0"/>
+  </material>
+  <material name="Aluminum_5052">
+    <color rgba="0.961 0.961 0.965 1.0"/>
+  </material>
+  <material name="Steel">
+    <color rgba="0.627 0.627 0.627 1.0"/>
+  </material>
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.000052 -0.133468 -0.089596" rpy="0 0 0"/>
+      <mass value="116.342929"/>
+      <inertia ixx="5.598495e+00" ixy="-2.707596e-04" ixz="1.810417e-04"
+               iyy="1.106453e+00" iyz="-2.599312e-01" izz="5.803987e+00"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/base_link.dae" scale="1 1 1"/>
+      </geometry>
+      <material name="Steel_AISI_5210_517_H"/>
+    </visual>
+    <collision>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/base_link_collision.stl" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="link_1">
+    <inertial>
+      <origin xyz="-0.000000 0.086271 0.085412" rpy="0 0 0"/>
+      <mass value="16.607189"/>
+      <inertia ixx="3.937927e-01" ixy="-1.227034e-07" ixz="4.334699e-07"
+               iyy="4.056132e-01" iyz="-1.008246e-01" izz="4.247126e-01"/>
+    </inertial>
+    <visual>
+      <origin xyz="1.608231 1.155643 -0.093397" rpy="1.570796 0.000000 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_1.dae" scale="1 1 1"/>
+      </geometry>
+      <material name="Aluminum_5052"/>
+    </visual>
+    <collision>
+      <origin xyz="1.608231 1.155643 -0.093397" rpy="1.570796 0.000000 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_1_collision.stl" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="link_2">
+    <inertial>
+      <origin xyz="-0.013959 0.049567 0.065090" rpy="0 0 0"/>
+      <mass value="68.488930"/>
+      <inertia ixx="3.005380e+00" ixy="3.679498e-01" ixz="-1.572474e-01"
+               iyy="1.556594e+00" iyz="5.499457e-01" izz="2.118688e+00"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.597831 1.031345 -1.894766" rpy="0.000000 -0.000002 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_2.dae" scale="1 1 1"/>
+      </geometry>
+      <material name="Steel"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.597831 1.031345 -1.894766" rpy="0.000000 -0.000002 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_2_collision.stl" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="link_3">
+    <inertial>
+      <origin xyz="0.020505 -0.034755 -0.184456" rpy="0 0 0"/>
+      <mass value="53.427794"/>
+      <inertia ixx="1.308890e+00" ixy="1.749019e-01" ixz="-1.038773e-01"
+               iyy="1.143756e+00" iyz="1.760110e-01" izz="6.552844e-01"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.425414 0.120225 0.841839" rpy="3.141593 0.000002 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_3.dae" scale="1 1 1"/>
+      </geometry>
+      <material name="Aluminum_5052"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.425414 0.120225 0.841839" rpy="3.141593 0.000002 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_3_collision.stl" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="link_4">
+    <inertial>
+      <origin xyz="0.001947 -0.000035 -0.236168" rpy="0 0 0"/>
+      <mass value="13.869957"/>
+      <inertia ixx="3.539814e-01" ixy="2.355915e-05" ixz="1.127880e-02"
+               iyy="3.960622e-01" iyz="6.149198e-05" izz="7.865497e-02"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.356473 -0.711415 -0.383165" rpy="-0.000005 1.570794 -0.000002"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_4.dae" scale="1 1 1"/>
+      </geometry>
+      <material name="Aluminum_5052"/>
+    </visual>
+    <collision>
+      <origin xyz="0.356473 -0.711415 -0.383165" rpy="-0.000005 1.570794 -0.000002"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_4_collision.stl" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="link_5">
+    <inertial>
+      <origin xyz="0.060573 0.166446 0.054717" rpy="0 0 0"/>
+      <mass value="6.076851"/>
+      <inertia ixx="3.284587e-02" ixy="-1.013041e-02" ixz="-1.089310e-03"
+               iyy="8.706801e-03" iyz="-2.990884e-03" izz="3.549239e-02"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.372173 0.784041 1.169517" rpy="-3.141593 0.000002 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_5.dae" scale="1 1 1"/>
+      </geometry>
+      <material name="Aluminum_5052"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.372173 0.784041 1.169517" rpy="-3.141593 0.000002 0.000000"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_5_collision.stl" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="link_6">
+    <inertial>
+      <origin xyz="0.003051 -0.036101 0.052653" rpy="0 0 0"/>
+      <mass value="0.362444"/>
+      <inertia ixx="1.103736e-03" ixy="5.371752e-05" ixz="-3.919307e-05"
+               iyy="4.637919e-04" iyz="4.681127e-04" izz="7.466578e-04"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.842158 -1.568301 -0.623510" rpy="-1.570797 -0.349066 -0.000002"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_6.dae" scale="1 1 1"/>
+      </geometry>
+      <material name="Aluminum_5052"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.842158 -1.568301 -0.623510" rpy="-1.570797 -0.349066 -0.000002"/>
+      <geometry>
+        <mesh filename="package://ASSEMBLY_URDF_description/meshes/ASSEMBLY_URDF/link_6_collision.stl" scale="0.01 0.01 0.01"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <joint name="Revolute_13" type="continuous">
+    <parent link="base_link"/>
+    <child link="link_1"/>
+    <origin xyz="-0.000000 -0.000000 0.043500" rpy="0.000000 0.000000 0.000000"/>
+    <axis xyz="0.000000 0.000000 1.000000"/>
+    <limit effort="100.0" velocity="1.00"/>
+  </joint>
+
+  <joint name="Revolute_2" type="revolute">
+    <parent link="link_1"/>
+    <child link="link_2"/>
+    <origin xyz="-0.000001 0.173000 0.238000" rpy="1.570796 0.000000 0.000004"/>
+    <axis xyz="0.000000 0.000000 1.000000"/>
+    <limit lower="-1.745329" upper="1.396263" effort="100.0" velocity="1.00"/>
+  </joint>
+
+  <joint name="Revolute_14" type="revolute">
+    <parent link="link_2"/>
+    <child link="link_3"/>
+    <origin xyz="-0.112871 0.640125 -0.080500" rpy="-3.141593 0.000000 0.000000"/>
+    <axis xyz="0.000000 0.000000 1.000000"/>
+    <limit lower="-1.919862" upper="0.959931" effort="100.0" velocity="1.00"/>
+  </joint>
+
+  <joint name="Revolute_4" type="continuous">
+    <parent link="link_3"/>
+    <child link="link_4"/>
+    <origin xyz="0.235000 -0.210000 -0.089646" rpy="-1.570796 1.570794 1.570796"/>
+    <axis xyz="0.000000 0.000000 1.000000"/>
+    <limit effort="100.0" velocity="1.00"/>
+  </joint>
+
+  <joint name="Revolute_5" type="revolute">
+    <parent link="link_4"/>
+    <child link="link_5"/>
+    <origin xyz="0.070500 0.000000 -0.410000" rpy="3.141590 1.570796 0.000000"/>
+    <axis xyz="0.000000 0.000000 1.000000"/>
+    <limit lower="-2.705260" upper="0.261799" effort="100.0" velocity="1.00"/>
+  </joint>
+
+  <joint name="Revolute_6" type="continuous">
+    <parent link="link_5"/>
+    <child link="link_6"/>
+    <origin xyz="0.105513 0.289895 0.060000" rpy="-1.570796 0.000004 -0.349066"/>
+    <axis xyz="0.000000 0.000000 1.000000"/>
+    <limit effort="100.0" velocity="1.00"/>
+  </joint>
+
+  <!-- ROS 2 control: generated generic system -->
+  <ros2_control name="ASSEMBLY_URDF_system" type="system">
+    <hardware>
+      <plugin>mock_components/GenericSystem</plugin>
+      <param name="cmd_topic">sim/ASSEMBLY_URDF_system/cmd</param>
+      <param name="state_topic">sim/ASSEMBLY_URDF_system/state</param>
+    </hardware>
+
+    <joint name="Revolute_13">
+      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+    <joint name="Revolute_14">
+      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+    <joint name="Revolute_2">
+      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+    <joint name="Revolute_4">
+      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+    <joint name="Revolute_5">
+      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+    <joint name="Revolute_6">
+      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <state_interface name="position">
+        <param name="initial_value">0.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+  </ros2_control>
+
+</robot>
