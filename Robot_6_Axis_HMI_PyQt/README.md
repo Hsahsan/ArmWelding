@@ -82,7 +82,7 @@ python3 -m unittest discover -s Robot_6_Axis_HMI_PyQt/tests -v
 
 Launcher normal mendukung Wayland/EGL. Override XCB/GLX di atas hanya untuk pengujian render dengan ukuran 1440×900 yang melebihi layar operator. Screenshot hasil pengujian tersedia di `design/verified_*.png`.
 
-Temuan, perubahan dan batas verifikasi dicatat di [AUDIT.md](AUDIT.md). File `*_backup.py` lama tetap disimpan untuk riwayat; entry point aktif adalah `main.py`.
+Temuan, perubahan dan batas verifikasi dicatat di [AUDIT.md](AUDIT.md). Entry point aktif adalah `main.py`.
 
 ## Relay rem otomatis dan Start — alur terbaru
 
